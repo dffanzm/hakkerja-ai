@@ -11,13 +11,12 @@ load_dotenv(os.path.join(base_dir, ".env"))
 api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
 
 st.set_page_config(
-    page_title="ChatGPT",
+    page_title="Chatbot Ketenagakerjaan",
     page_icon="💬",
     layout="centered",
     initial_sidebar_state="collapsed"
 )
 
-# Minimal CSS: ChatGPT Light Theme
 st.markdown("""
 <style>
     html, body, [data-testid="stAppViewContainer"], .stApp {

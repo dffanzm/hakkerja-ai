@@ -48,3 +48,4 @@ Aplikasi ini juga dilengkapi fitur multimodal untuk menganalisis slip gaji, doku
    ```bash
    streamlit run app.py
    ```
+
