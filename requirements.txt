@@ -1,0 +1,19 @@
+# Core Web & AI Frameworks
+streamlit
+langchain
+langchain-community
+langchain-google-genai
+google-generativeai
+google-genai
+
+# Utilities & Data
+python-dotenv
+pandas
+numpy
+requests
+
+# Jupyter Notebook support for VS Code
+ipykernel
+jupyter
+gTTS
+
