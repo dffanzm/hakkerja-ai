@@ -1,0 +1,116 @@
+{
+  "description": "Manifest naskah resmi regulasi ketenagakerjaan & dana pensiun Indonesia",
+  "total_documents": 10,
+  "documents": [
+    {
+      "id": "pp_35_2021",
+      "title": "PP Nomor 35 Tahun 2021 — PKWT, Alih Daya, Waktu Kerja & Istirahat, dan PHK",
+      "category": "Pesangon, PKWT & Lembur",
+      "source": "JDIH BPK RI",
+      "filename": "PP_35_2021_PKWT_Lembur_PHK.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/161904/pp-no-35-tahun-2021",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/154582/PP%20Nomor%2035%20Tahun%202021.pdf",
+      "size_bytes": 2516999,
+      "downloaded_at_utc": "2026-12-03T15:18:38.676154+00:00"
+    },
+    {
+      "id": "pp_45_2015",
+      "title": "PP Nomor 45 Tahun 2015 — Penyelenggaraan Program Jaminan Pensiun (JP)",
+      "category": "BPJS TK — Jaminan Pensiun",
+      "source": "JDIH BPK RI",
+      "filename": "PP_45_2015_Jaminan_Pensiun.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/5613/pp-no-45-tahun-2015",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/28931/PP%20Nomor%2045%20Tahun%202015.pdf",
+      "size_bytes": 484231,
+      "downloaded_at_utc": "2026-12-03T15:18:38.874671+00:00"
+    },
+    {
+      "id": "pp_46_2015",
+      "title": "PP Nomor 46 Tahun 2015 — Penyelenggaraan Program Jaminan Hari Tua (JHT)",
+      "category": "BPJS TK — Jaminan Hari Tua",
+      "source": "JDIH BPK RI",
+      "filename": "PP_46_2015_Jaminan_Hari_Tua.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/5614/pp-no-46-tahun-2015",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/28934/PP%20Nomor%2046%20Tahun%202015.pdf",
+      "size_bytes": 490541,
+      "downloaded_at_utc": "2026-12-03T15:18:39.055575+00:00"
+    },
+    {
+      "id": "pp_60_2015",
+      "title": "PP Nomor 60 Tahun 2015 — Perubahan PP 46/2015 tentang Jaminan Hari Tua",
+      "category": "BPJS TK — Jaminan Hari Tua",
+      "source": "JDIH BPK RI",
+      "filename": "PP_60_2015_Perubahan_JHT.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/5634/pp-no-60-tahun-2015",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/29100/PP%20Nomor%2060%20Tahun%202015.pdf",
+      "size_bytes": 214792,
+      "downloaded_at_utc": "2026-12-03T15:18:40.364900+00:00"
+    },
+    {
+      "id": "pp_44_2015",
+      "title": "PP Nomor 44 Tahun 2015 — Penyelenggaraan Program JKK dan JKM",
+      "category": "BPJS TK — JKK & JKM",
+      "source": "JDIH BPK RI",
+      "filename": "PP_44_2015_JKK_JKM.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/5612/pp-no-44-tahun-2015",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/28927/PP%20Nomor%2044%20Tahun%202015.pdf",
+      "size_bytes": 347868,
+      "downloaded_at_utc": "2026-12-03T15:18:41.972151+00:00"
+    },
+    {
+      "id": "pp_37_2021",
+      "title": "PP Nomor 37 Tahun 2021 — Penyelenggaraan Program Jaminan Kehilangan Pekerjaan (JKP)",
+      "category": "BPJS TK — JKP",
+      "source": "JDIH BPK RI",
+      "filename": "PP_37_2021_Jaminan_Kehilangan_Pekerjaan.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/161919/pp-no-37-tahun-2021",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/244293/PP%20Nomor%2037%20Tahun%202021.pdf",
+      "size_bytes": 350289,
+      "downloaded_at_utc": "2026-12-03T15:18:42.192782+00:00"
+    },
+    {
+      "id": "pp_6_2025",
+      "title": "PP Nomor 6 Tahun 2025 — Perubahan PP 37/2021 tentang Program JKP",
+      "category": "BPJS TK — JKP",
+      "source": "JDIH BPK RI",
+      "filename": "PP_6_2025_Perubahan_JKP.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/314623/pp-no-6-tahun-2025",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/375603/PP%20Nomor%206%20Tahun%202025.pdf",
+      "size_bytes": 1069289,
+      "downloaded_at_utc": "2026-12-03T15:18:42.502481+00:00"
+    },
+    {
+      "id": "pp_68_2009",
+      "title": "PP Nomor 68 Tahun 2009 — Tarif PPh 21 Final Pesangon, Manfaat Pensiun, THT, dan JHT",
+      "category": "Pajak Pesangon, DPLK & JHT",
+      "source": "JDIH BPK RI",
+      "filename": "PP_68_2009_PPh21_Pesangon_Pensiun_JHT.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/4994/pp-no-68-tahun-2009",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/36688/PP_No_68_2009.pdf",
+      "size_bytes": 82894,
+      "downloaded_at_utc": "2026-12-03T15:18:44.078776+00:00"
+    },
+    {
+      "id": "uu_11_1992",
+      "title": "UU Nomor 11 Tahun 1992 — Dana Pensiun (DPLK & DPPK)",
+      "category": "DPLK & Dana Pensiun",
+      "source": "JDIH BPK RI",
+      "filename": "UU_11_1992_Dana_Pensiun.pdf",
+      "detail_url": "https://peraturan.bpk.go.id/Details/46603/uu-no-11-tahun-1992",
+      "pdf_url": "https://peraturan.bpk.go.id/Download/35321/UU%20Nomor%2011%20Tahun%201992.pdf",
+      "size_bytes": 177441,
+      "downloaded_at_utc": "2026-12-03T15:18:45.539429+00:00"
+    },
+    {
+      "id": "pojk_27_2023",
+      "title": "POJK Nomor 27 Tahun 2023 — Penyelenggaraan Usaha Dana Pensiun",
+      "category": "DPLK & Dana Pensiun",
+      "source": "OJK RI",
+      "filename": "POJK_27_2023_Dana_Pensiun.pdf",
+      "detail_url": "https://ojk.go.id/id/regulasi/Pages/Penyelenggaraan-Usaha-Dana-Pensiun.aspx",
+      "pdf_url": "https://ojk.go.id/id/regulasi/Documents/Pages/Penyelenggaraan-Usaha-Dana-Pensiun/POJK%2027%20Tahun%202023%20Penyelenggaraan%20Usaha%20Dana%20Pensiun.pdf",
+      "size_bytes": 643717,
+      "downloaded_at_utc": "2026-12-03T15:18:47.223754+00:00"
+    }
+  ]
+}

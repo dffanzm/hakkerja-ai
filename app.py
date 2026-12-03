@@ -1,188 +1,595 @@
-import os
-import base64
-import streamlit as st
-from dotenv import load_dotenv
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
+"""Entry point Streamlit untuk HakKerja AI — Konsultan & Analitik Hak Kepegawaian Indonesia."""
 
-# Load environment variable
-base_dir = os.path.dirname(os.path.abspath(__file__))
-load_dotenv(os.path.join(base_dir, ".env"))
-api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
+from __future__ import annotations
+
+import pandas as pd
+import streamlit as st
+
+from src.analytics import (
+    DPLK_RISK_PROFILES,
+    audit_payroll_dataframe,
+    generate_sample_payroll_csv,
+    run_dplk_monte_carlo,
+)
+from src.calculators import (
+    JKK_RISK_TIERS,
+    PHK_REASONS,
+    calculate_bpjs_tk,
+    calculate_pesangon,
+    calculate_pkwt_compensation,
+    format_rupiah,
+)
+from src.config import (
+    APP_NAME,
+    APP_SUBTITLE,
+    DEFAULT_BPJS_JP_WAGE_CAP,
+    SAMPLE_PAYROLL_CSV_PATH,
+    SAMPLE_SLIP_PATH,
+    get_api_key,
+)
+from src.knowledge import load_corpus_stats, retrieve_official_passages
+from src.llm_service import extract_slip_data, generate_chat_reply
+from src.prompts import SUGGESTED_PROMPTS
 
 st.set_page_config(
-    page_title="Chatbot Ketenagakerjaan",
-    page_icon="💬",
-    layout="centered",
-    initial_sidebar_state="collapsed"
+    page_title=f"{APP_NAME} — Konsultan & Analitik Hak Kepegawaian",
+    page_icon="⚖️",
+    layout="wide",
+    initial_sidebar_state="expanded",
 )
 
-st.markdown("""
+# Baseline UI styling: flat surface, single emerald accent (#10a37f), tabular-nums for financial data
+st.markdown(
+    """
 <style>
-    html, body, [data-testid="stAppViewContainer"], .stApp {
-        background-color: #ffffff !important;
-        color: #0d0d0d !important;
+    .block-container { max-width: 1120px; padding-top: 1.75rem; padding-bottom: 5rem; }
+    h1, h2, h3 { text-wrap: balance; letter-spacing: normal; }
+    p, li { text-wrap: pretty; }
+    [data-testid="stMetricValue"], table, td, th {
+        font-variant-numeric: tabular-nums;
     }
-    .block-container { max-width: 768px !important; padding-top: 2rem !important; padding-bottom: 7rem !important; }
-    [data-testid="stSidebar"] { background-color: #f9f9f9 !important; border-right: 1px solid #e5e5e5 !important; }
-    .chatgpt-hero { text-align: center; margin-top: 14vh; margin-bottom: 2rem; }
-    .chatgpt-hero h1 { font-size: 2rem; font-weight: 600; color: #0d0d0d; margin-bottom: 0.5rem; }
-    .chatgpt-hero p { font-size: 0.95rem; color: #737373; }
-    [data-testid="stChatMessage"] { background: transparent !important; padding: 1rem 0 !important; border-bottom: 1px solid #f4f4f4 !important; }
-    [data-testid="stChatMessage"]:last-child { border-bottom: none !important; }
-    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stMarkdownContainer"] {
-        background: #f4f4f4 !important; border-radius: 20px !important; padding: 10px 18px !important;
+    [data-testid="stMetric"] {
+        background-color: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 0.85rem 1rem;
     }
-    [data-testid="stBottom"] > div { background: linear-gradient(180deg, rgba(255,255,255,0) 0%, #fff 40%) !important; }
-    [data-testid="stChatInput"] { border-radius: 26px !important; border: 1px solid #e5e5e5 !important; background: #f4f4f4 !important; }
-    [data-testid="stChatInput"]:focus-within { border-color: #c5c5c5 !important; background: #fff !important; box-shadow: 0 4px 16px rgba(0,0,0,0.06) !important; }
-    [data-testid="stChatInput"] button { background: #0d0d0d !important; color: #fff !important; border-radius: 50% !important; border: none !important; }
+    [data-testid="stSidebar"] {
+        border-right: 1px solid #e2e8f0;
+    }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
-def extract_clean_text(content):
-    if isinstance(content, str):
-        return content
-    elif isinstance(content, list):
-        parts = []
-        for p in content:
-            if isinstance(p, dict) and "text" in p:
-                parts.append(p["text"])
-            elif isinstance(p, str):
-                parts.append(p)
-            elif hasattr(p, "text"):
-                parts.append(getattr(p, "text"))
-            else:
-                parts.append(str(p))
-        return "\n\n".join(parts)
-    elif hasattr(content, "text"):
-        return content.text
-    return str(content)
 
-SYSTEM_PROMPT = """Anda adalah Konsultan AI Spesialis Ketenagakerjaan dan Hukum Perburuhan Indonesia yang ramah, profesional, dan solutif.
-Bantu pengguna memahami hak dan kewajiban kerja secara terstruktur berlandaskan regulasi resmi Indonesia (UU Cipta Kerja, PP 35/2021, PP 36/2021 jo PP 51/2023, UU 13/2003).
-Jika pengguna melampirkan gambar slip gaji atau dokumen kontrak: periksa dan analisis isi di dalamnya secara cermat."""
+def _init_session_state() -> None:
+    defaults = {
+        "chat_history": [],
+        "selected_suggestion": None,
+        "pending_file": None,
+        "extracted_slip": None,
+        "nav_page": "Konsultasi AI",
+    }
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
 
-LOCKED_MODEL = "gemini-3.5-flash-lite"
-LOCKED_TEMPERATURE = 2.0
 
-if "chat_history" not in st.session_state:
-    st.session_state.chat_history = []
-if "selected_suggestion" not in st.session_state:
-    st.session_state.selected_suggestion = None
-if "pending_file" not in st.session_state:
+def _render_sidebar() -> str:
+    with st.sidebar:
+        st.title(APP_NAME)
+        st.caption(APP_SUBTITLE)
+
+        pages = [
+            "Konsultasi AI",
+            "Kalkulator & Monte Carlo",
+            "Audit Massal CSV",
+            "Korpus Regulasi Resmi",
+        ]
+        current_idx = pages.index(st.session_state.nav_page) if st.session_state.nav_page in pages else 0
+        selected = st.radio("Menu Utama", options=pages, index=current_idx)
+        st.session_state.nav_page = selected
+
+        st.divider()
+        if selected == "Konsultasi AI":
+            if st.button("＋ Chat Baru", use_container_width=True):
+                st.session_state.chat_history = []
+                st.session_state.selected_suggestion = None
+                st.session_state.pending_file = None
+                st.rerun()
+
+            st.markdown("**Lampirkan Slip / Dokumen**")
+            st.caption("Mendukung PNG, JPG, WEBP, PDF, dan TXT.")
+            uploaded = st.file_uploader(
+                "Pilih berkas",
+                type=["png", "jpg", "jpeg", "webp", "pdf", "txt"],
+                label_visibility="collapsed",
+                key="sidebar_file_uploader",
+            )
+            if uploaded is not None:
+                st.session_state.pending_file = {
+                    "name": uploaded.name,
+                    "bytes": uploaded.getvalue(),
+                    "mime": uploaded.type or "application/octet-stream",
+                }
+
+            if SAMPLE_SLIP_PATH.exists():
+                if st.button("Muat Contoh Slip PKWT", use_container_width=True):
+                    st.session_state.pending_file = {
+                        "name": SAMPLE_SLIP_PATH.name,
+                        "bytes": SAMPLE_SLIP_PATH.read_bytes(),
+                        "mime": "image/png",
+                    }
+                    st.rerun()
+
+        if st.session_state.extracted_slip:
+            slip = st.session_state.extracted_slip
+            st.success(
+                f"Data slip aktif: **{slip.get('nama_karyawan') or 'Karyawan'}** "
+                f"(Upah Pokok {format_rupiah(slip.get('upah_pokok', 0))})"
+            )
+            if st.button("Hapus Data Slip Aktif", use_container_width=True):
+                st.session_state.extracted_slip = None
+                st.rerun()
+
+        st.divider()
+        stats = load_corpus_stats()
+        st.caption(
+            f"Basis Data Resmi: **{stats.get('total_pdf_documents', 0)} PDF** "
+            f"({stats.get('total_pages', 0)} halaman, {stats.get('total_chunks', 0)} pasal) "
+            "dari JDIH BPK RI & OJK RI."
+        )
+    return selected
+
+
+def _send_query_to_assistant(user_query: str) -> None:
+    if not get_api_key():
+        st.error("GOOGLE_API_KEY / GEMINI_API_KEY belum terpasang di file `.env`.")
+        return
+
+    current_file = st.session_state.pending_file
     st.session_state.pending_file = None
 
-# Sidebar
-with st.sidebar:
-    if st.button("＋ Chat baru", use_container_width=True):
-        st.session_state.chat_history = []
-        st.session_state.selected_suggestion = None
-        st.session_state.pending_file = None
-        st.rerun()
+    st.session_state.chat_history.append({"role": "user", "text": user_query, "file": current_file})
 
-    st.divider()
-    st.markdown("**📎 Lampirkan Berkas**")
-    uploaded = st.file_uploader(
-        "Pilih file", type=["png", "jpg", "jpeg", "webp", "pdf", "txt"],
-        label_visibility="collapsed", key="sidebar_file"
-    )
-    if uploaded:
-        st.session_state.pending_file = {
-            "name": uploaded.name,
-            "bytes": uploaded.getvalue(),
-            "mime": uploaded.type or "application/octet-stream"
-        }
-
-# Welcome
-if len(st.session_state.chat_history) == 0:
-    st.markdown("""
-    <div class="chatgpt-hero">
-        <h1>Ada yang bisa saya bantu?</h1>
-        <p>Tanyakan seputar hukum perburuhan, pesangon, upah lembur, atau lampirkan dokumen via sidebar</p>
-    </div>
-    """, unsafe_allow_html=True)
-
-    c1, c2 = st.columns(2)
-    with c1:
-        if st.button("💰 Kompensasi PKWT\nRumus uang kompensasi akhir kontrak", use_container_width=True):
-            st.session_state.selected_suggestion = "Bagaimana rumus resmi perhitungan uang kompensasi bagi pekerja kontrak (PKWT) yang masa kerjanya telah selesai menurut PP 35 Tahun 2021?"
-        if st.button("⏱️ Upah Lembur\nBatas jam kerja dan tarif lembur", use_container_width=True):
-            st.session_state.selected_suggestion = "Berapa ketentuan batas maksimal jam kerja dan rumus resmi perhitungan upah lembur menurut regulasi ketenagakerjaan di Indonesia?"
-    with c2:
-        if st.button("📄 PKWT vs PKWTT\nPerbandingan karyawan tetap vs kontrak", use_container_width=True):
-            st.session_state.selected_suggestion = "Apa perbedaan mendasar antara perjanjian kerja waktu tertentu (PKWT) dan tidak tertentu (PKWTT) dari segi hak dan kewajiban?"
-        if st.button("⚖️ Alur PHK\nBipartit, mediasi disnaker, dan PHI", use_container_width=True):
-            st.session_state.selected_suggestion = "Jelaskan langkah resmi penyelesaian perselisihan PHK dari perundingan Bipartit, mediasi Tripartit Disnaker, hingga PHI."
-
-# Render history
-for msg in st.session_state.chat_history:
-    with st.chat_message(msg["role"]):
-        if msg.get("file"):
-            f = msg["file"]
-            if "image" in f.get("mime", ""):
-                st.image(f["bytes"], caption=f["name"], width=320)
+    with st.chat_message("user"):
+        if current_file:
+            if "image" in current_file.get("mime", ""):
+                st.image(current_file["bytes"], caption=current_file["name"], width=320)
             else:
-                st.caption(f"📎 {f['name']}")
-        st.markdown(msg["text"])
+                st.caption(f"Lampiran: {current_file['name']}")
+        st.markdown(user_query)
 
-# Pending file indicator
-if st.session_state.pending_file:
-    f = st.session_state.pending_file
-    icon = "🖼️" if "image" in f["mime"] else "📄"
-    st.info(f"{icon} Berkas siap dikirim: **{f['name']}** — ketik pesan lalu Enter, atau langsung Enter untuk analisis otomatis.")
+    with st.chat_message("assistant"):
+        with st.spinner("Mencari pasal resmi & menghitung dengan Python..."):
+            try:
+                reply, refs, tools_used = generate_chat_reply(
+                    chat_history=st.session_state.chat_history,
+                    latest_query=user_query,
+                )
+                st.markdown(reply)
+                if tools_used:
+                    st.caption(f"Kalkulator Python dipanggil: `{', '.join(tools_used)}`")
 
-# Native chat_input — simple, clean, Enter = kirim
-user_query = st.chat_input("Tanyakan apa saja...")
+                formatted_refs = [
+                    {
+                        "label": f"{doc.get('regulation_title', '')} — {doc.get('pasal', '')} (Hal. {doc.get('page', '?')})",
+                        "score": doc.get("similarity_score", 0.0),
+                        "url": doc.get("detail_url", ""),
+                    }
+                    for doc in refs
+                ]
+                if formatted_refs:
+                    with st.expander(f"Sitasi Pasal Resmi ({len(formatted_refs)} rujukan TF-IDF)"):
+                        for ref in formatted_refs:
+                            st.markdown(
+                                f"- [{ref['label']}]({ref['url']}) — *skor kemiripan: `{ref['score']:.3f}`*"
+                            )
 
-if st.session_state.selected_suggestion:
-    user_query = st.session_state.selected_suggestion
-    st.session_state.selected_suggestion = None
+                st.session_state.chat_history.append(
+                    {
+                        "role": "assistant",
+                        "text": reply,
+                        "refs": formatted_refs,
+                        "tools": tools_used,
+                    }
+                )
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Gagal memproses permintaan: {exc}")
 
-# Jika ada file tapi user hanya tekan Enter tanpa teks
-if user_query is None and st.session_state.pending_file:
-    pass  # Tunggu user kirim via chat_input
 
-if user_query:
-    if not api_key:
-        st.error("⚠️ GOOGLE_API_KEY belum terpasang di file .env.")
-    else:
-        current_file = st.session_state.pending_file
-        st.session_state.pending_file = None
+def _render_chat_page() -> None:
+    if not st.session_state.chat_history:
+        st.header("Konsultasi AI Hak Kepegawaian")
+        st.write(
+            "Tanyakan langsung dengan angka Anda (misal: *'Gaji saya 8 juta, kerja 6 tahun, "
+            "berapa pesangon & DPLK saya?'*) atau lampirkan foto/PDF slip gaji di sidebar."
+        )
 
-        st.session_state.chat_history.append({"role": "user", "text": user_query, "file": current_file})
-        with st.chat_message("user"):
-            if current_file:
-                if "image" in current_file["mime"]:
-                    st.image(current_file["bytes"], caption=current_file["name"], width=320)
-                else:
-                    st.caption(f"📎 {current_file['name']}")
-            st.markdown(user_query)
-
-        messages = [SystemMessage(content=SYSTEM_PROMPT)]
-        for item in st.session_state.chat_history:
-            if item["role"] == "user":
-                if item.get("file") and "image" in item["file"].get("mime", ""):
-                    b64 = base64.b64encode(item["file"]["bytes"]).decode("utf-8")
-                    messages.append(HumanMessage(content=[
-                        {"type": "text", "text": item["text"]},
-                        {"type": "media", "mime_type": item["file"]["mime"], "data": b64}
-                    ]))
-                else:
-                    messages.append(HumanMessage(content=item["text"]))
-            elif item["role"] == "assistant":
-                messages.append(AIMessage(content=item["text"]))
-
-        with st.chat_message("assistant"):
-            with st.spinner("Sedang berpikir..."):
-                try:
-                    llm = ChatGoogleGenerativeAI(
-                        model=LOCKED_MODEL, google_api_key=api_key, temperature=LOCKED_TEMPERATURE
-                    )
-                    response = llm.invoke(messages)
-                    clean_reply = extract_clean_text(response.content)
-                    st.markdown(clean_reply)
-                    st.session_state.chat_history.append({"role": "assistant", "text": clean_reply})
+        col1, col2 = st.columns(2)
+        for idx, item in enumerate(SUGGESTED_PROMPTS):
+            target_col = col1 if idx % 2 == 0 else col2
+            with target_col:
+                label = f"**{item['title']}**\n\n{item['subtitle']}"
+                if st.button(label, key=f"suggestion_{idx}", use_container_width=True):
+                    st.session_state.selected_suggestion = item["prompt"]
                     st.rerun()
-                except Exception as e:
-                    st.error(f"Gagal memproses: {e}")
+
+    for msg in st.session_state.chat_history:
+        with st.chat_message(msg["role"]):
+            attached = msg.get("file")
+            if attached:
+                if "image" in attached.get("mime", ""):
+                    st.image(attached["bytes"], caption=attached["name"], width=320)
+                else:
+                    st.caption(f"Lampiran: {attached['name']}")
+            st.markdown(msg["text"])
+            if msg.get("tools"):
+                st.caption(f"Kalkulator Python dipanggil: `{', '.join(msg['tools'])}`")
+            if msg.get("refs"):
+                with st.expander(f"Sitasi Pasal Resmi ({len(msg['refs'])} rujukan TF-IDF)"):
+                    for ref in msg["refs"]:
+                        if isinstance(ref, dict):
+                            st.markdown(
+                                f"- [{ref['label']}]({ref['url']}) — *skor kemiripan: `{ref['score']:.3f}`*"
+                            )
+                        else:
+                            st.markdown(f"- {ref}")
+
+    if st.session_state.pending_file:
+        f = st.session_state.pending_file
+        info_col, btn_chat, btn_extract = st.columns([3.2, 1.4, 1.6])
+        with info_col:
+            st.info(f"Berkas siap diproses: **{f['name']}**")
+        with btn_chat:
+            if st.button("Audit via Chat AI", use_container_width=True):
+                st.session_state.selected_suggestion = (
+                    "Tolong periksa dan audit dokumen/slip yang saya lampirkan ini. "
+                    "Ekstrak angka pentingnya, hitung ulang dengan kalkulator resmi, "
+                    "dan jelaskan jika ada selisih."
+                )
+                st.rerun()
+        with btn_extract:
+            if st.button("Ekstrak ke Kalkulator", use_container_width=True, type="primary"):
+                with st.spinner("Membaca angka slip ke format terstruktur..."):
+                    try:
+                        slip_json = extract_slip_data(f)
+                        st.session_state.extracted_slip = slip_json
+                        st.session_state.nav_page = "Kalkulator & Monte Carlo"
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Gagal mengekstrak slip: {exc}")
+
+    user_query = st.chat_input("Tanyakan gaji, DPLK, BPJS TK, pesangon, atau PKWT Anda...")
+    if st.session_state.selected_suggestion:
+        user_query = st.session_state.selected_suggestion
+        st.session_state.selected_suggestion = None
+
+    if user_query:
+        _send_query_to_assistant(user_query)
+
+
+def _render_calculators_page() -> None:
+    st.header("Kalkulator & Simulasi Monte Carlo")
+    st.caption("Semua angka dihitung deterministik / stokastik oleh Python (NumPy & rumus regulasi resmi).")
+
+    slip = st.session_state.extracted_slip or {}
+    if slip:
+        st.info(
+            f"Form di bawah otomatis terisi dari slip **{slip.get('nama_karyawan') or 'Karyawan'}**: "
+            f"{slip.get('ringkasan_dokumen', '')}"
+        )
+
+    default_upah_pokok = int(slip.get("upah_pokok") or 6_000_000)
+    default_tunj_tetap = int(slip.get("tunjangan_tetap") or 1_500_000)
+    default_upah_tetap = default_upah_pokok + default_tunj_tetap
+    default_masa_bulan = int(slip.get("masa_kerja_bulan") or 12)
+    default_iuran_dplk = int(slip.get("iuran_dplk_bulanan") or 250_000)
+    default_komp_bayar = int(slip.get("nominal_kompensasi_dibayar") or 0)
+
+    tab_mc, tab_bpjs, tab_pesangon, tab_pkwt = st.tabs(
+        [
+            "Simulasi Monte Carlo DPLK",
+            "BPJS Ketenagakerjaan",
+            "Pesangon PHK",
+            "Kompensasi PKWT",
+        ]
+    )
+
+    with tab_mc:
+        st.subheader("Simulasi Monte Carlo DPLK (1.000 Skenario Pasar + Inflasi)")
+        c1, c2 = st.columns(2)
+        with c1:
+            saldo_awal = st.number_input("Saldo Awal DPLK (Rp)", min_value=0, value=10_000_000, step=1_000_000)
+            iuran_pekerja = st.number_input(
+                "Iuran Pekerja / Bulan (Rp)", min_value=0, value=default_iuran_dplk, step=50_000
+            )
+            iuran_perusahaan = st.number_input(
+                "Iuran Perusahaan / Bulan (Rp)", min_value=0, value=250_000, step=50_000
+            )
+            target_dana = st.number_input(
+                "Target Dana Pensiun (Rp)", min_value=10_000_000, value=300_000_000, step=25_000_000
+            )
+        with c2:
+            profil_label = st.selectbox("Profil Paket Investasi DPLK", list(DPLK_RISK_PROFILES.keys()), index=1)
+            lama_tahun = st.slider("Lama Menabung Hingga Pensiun (Tahun)", min_value=1, max_value=40, value=20)
+            inflasi_pct = st.slider("Asumsi Inflasi Tahunan (%)", min_value=1.0, max_value=8.0, value=3.5, step=0.5)
+            n_sim = st.select_slider("Jumlah Skenario Monte Carlo", options=[500, 1000, 2000], value=1000)
+
+        mean_ret, vol = DPLK_RISK_PROFILES[profil_label]
+        mc = run_dplk_monte_carlo(
+            saldo_awal=saldo_awal,
+            iuran_pekerja_bulanan=iuran_pekerja,
+            iuran_perusahaan_bulanan=iuran_perusahaan,
+            lama_tahun=lama_tahun,
+            mean_return=mean_ret,
+            volatility=vol,
+            inflasi_tahunan=inflasi_pct / 100.0,
+            target_dana=target_dana,
+            n_simulations=n_sim,
+        )
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Pesimis (P10)", format_rupiah(mc.p10_nominal), f"Riil: {format_rupiah(mc.p10_riil)}")
+        m2.metric("Normal / Median (P50)", format_rupiah(mc.p50_nominal), f"Riil: {format_rupiah(mc.p50_riil)}")
+        m3.metric("Optimis (P90)", format_rupiah(mc.p90_nominal), f"Riil: {format_rupiah(mc.p90_riil)}")
+        m4.metric("Peluang Capai Target", f"{mc.probabilitas_capai_target_pct:.1f}%", f"Target {format_rupiah(target_dana)}")
+
+        st.caption(
+            f"Total Setoran Pokok: **{format_rupiah(mc.total_pokok_setoran)}** | "
+            f"Estimasi PPh 21 Final pada P50 (PP 68/2009): **{format_rupiah(mc.pph21_p50)}** | "
+            f"Terima Bersih P50 (Lumpsum): **{format_rupiah(mc.p50_neto_lumpsum)}**."
+        )
+        if mc.wajib_anuitas_p50:
+            st.warning(
+                "Pada skenario Normal (P50), 80% saldo melebihi Rp500 juta sehingga pencairan wajib "
+                "mengikuti skema maksimal 20% sekaligus dan 80% dibayarkan berkala/anuitas (POJK 27/2023)."
+            )
+        else:
+            st.success(
+                "Pada skenario Normal (P50), 80% saldo berada di bawah Rp500 juta sehingga umumnya "
+                "dapat dicairkan sekaligus (lumpsum) saat memasuki usia pensiun."
+            )
+
+        chart_df = mc.yearly_percentiles.set_index("Tahun")
+        st.line_chart(chart_df[["Setoran Pokok", "Pesimis (P10)", "Normal (P50)", "Optimis (P90)"]])
+
+    with tab_bpjs:
+        st.subheader("Rincian Iuran BPJS Ketenagakerjaan (PP 44-46/2015)")
+        c1, c2 = st.columns(2)
+        with c1:
+            upah_bpjs = st.number_input(
+                "Upah Pokok + Tunjangan Tetap / Bulan (Rp)",
+                min_value=0,
+                value=default_upah_tetap,
+                step=500_000,
+            )
+            risiko_label = st.selectbox("Tingkat Risiko Usaha (JKK)", list(JKK_RISK_TIERS.keys()))
+        with c2:
+            ikut_jp = st.checkbox("Ikut Program Jaminan Pensiun (JP)", value=True)
+            jp_cap = st.number_input(
+                "Batas Atas Upah JP (Rp)",
+                min_value=1_000_000,
+                value=DEFAULT_BPJS_JP_WAGE_CAP,
+                step=100_000,
+            )
+
+        bpjs = calculate_bpjs_tk(
+            upah_tetap=upah_bpjs,
+            jkk_rate=JKK_RISK_TIERS[risiko_label],
+            ikut_jp=ikut_jp,
+            jp_wage_cap=jp_cap,
+        )
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Potongan Gaji Pekerja / Bulan", format_rupiah(bpjs.total_potongan_pekerja_bulanan))
+        m2.metric("Ditanggung Perusahaan / Bulan", format_rupiah(bpjs.total_tanggungan_perusahaan_bulanan))
+        m3.metric("Akumulasi Pokok JHT / Tahun", format_rupiah(bpjs.akumulasi_jht_tahunan_pokok))
+
+        pot_di_slip = int(slip.get("potongan_bpjs_tk_di_slip") or 0)
+        if pot_di_slip > 0:
+            selisih_bpjs = pot_di_slip - bpjs.total_potongan_pekerja_bulanan
+            if abs(selisih_bpjs) <= 1000:
+                st.success(f"Potongan di slip ({format_rupiah(pot_di_slip)}) sudah sesuai regulasi.")
+            else:
+                st.error(
+                    f"Potongan di slip ({format_rupiah(pot_di_slip)}) berbeda "
+                    f"{format_rupiah(abs(selisih_bpjs))} dari hitungan resmi."
+                )
+
+        df_bpjs = pd.DataFrame(
+            [
+                {"Program": "JHT (5,7%)", "Porsi Perusahaan": format_rupiah(bpjs.jht_perusahaan), "Potongan Pekerja": format_rupiah(bpjs.jht_pekerja)},
+                {"Program": "JP (3,0% dg batas upah)", "Porsi Perusahaan": format_rupiah(bpjs.jp_perusahaan), "Potongan Pekerja": format_rupiah(bpjs.jp_pekerja)},
+                {"Program": "JKK (sesuai risiko)", "Porsi Perusahaan": format_rupiah(bpjs.jkk_perusahaan), "Potongan Pekerja": "Rp0"},
+                {"Program": "JKM (0,30%)", "Porsi Perusahaan": format_rupiah(bpjs.jkm_perusahaan), "Potongan Pekerja": "Rp0"},
+            ]
+        )
+        st.dataframe(df_bpjs, use_container_width=True, hide_index=True)
+
+    with tab_pesangon:
+        st.subheader("Kalkulator Pesangon PHK (PP 35/2021 & PP 68/2009)")
+        c1, c2 = st.columns(2)
+        with c1:
+            upah_phk = st.number_input(
+                "Upah Tetap / Bulan (Rp)", min_value=0, value=default_upah_tetap, step=500_000, key="phk_upah"
+            )
+            masa_kerja = st.number_input(
+                "Masa Kerja (Tahun)",
+                min_value=0.0,
+                max_value=45.0,
+                value=max(1.0, round(default_masa_bulan / 12.0, 1)),
+                step=0.5,
+            )
+        with c2:
+            alasan = st.selectbox("Alasan PHK", list(PHK_REASONS.keys()))
+            uph_val = st.number_input("Estimasi Uang Penggantian Hak / UPH (Rp)", min_value=0, value=0, step=250_000)
+
+        psg = calculate_pesangon(
+            upah_tetap=upah_phk,
+            masa_kerja_tahun=masa_kerja,
+            alasan_phk=alasan,
+            nominal_uph=uph_val,
+        )
+
+        st.caption(f"Dasar Hukum: **{psg.dasar_hukum}**")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric(f"Uang Pesangon ({psg.pengali_up}x {psg.bulan_up_dasar} bln)", format_rupiah(psg.nominal_up))
+        m2.metric(f"UPMK ({psg.pengali_upmk}x {psg.bulan_upmk_dasar} bln)", format_rupiah(psg.nominal_upmk))
+        m3.metric("PPh 21 Final Pesangon", format_rupiah(psg.estimasi_pph21))
+        m4.metric("Estimasi Terima Bersih", format_rupiah(psg.total_neto))
+
+    with tab_pkwt:
+        st.subheader("Kalkulator Uang Kompensasi PKWT (PP 35/2021 Pasal 16)")
+        c1, c2 = st.columns(2)
+        with c1:
+            upah_pokok_pkwt = st.number_input(
+                "Upah Pokok (Rp)", min_value=0, value=default_upah_pokok, step=250_000
+            )
+            tunjangan_tetap_pkwt = st.number_input(
+                "Tunjangan Tetap (Rp)", min_value=0, value=default_tunj_tetap, step=250_000
+            )
+        with c2:
+            masa_bulan_pkwt = st.number_input(
+                "Masa Kerja Kontrak (Bulan)", min_value=1, max_value=60, value=default_masa_bulan, step=1
+            )
+            nominal_transfer = st.number_input(
+                "Nominal Ditransfer Perusahaan (Opsional, Rp)",
+                min_value=0,
+                value=default_komp_bayar,
+                step=250_000,
+            )
+
+        pkwt = calculate_pkwt_compensation(
+            upah_pokok=upah_pokok_pkwt,
+            tunjangan_tetap=tunjangan_tetap_pkwt,
+            masa_kerja_bulan=masa_bulan_pkwt,
+        )
+
+        m1, m2 = st.columns(2)
+        m1.metric("Dasar Upah (Pokok + Tunj. Tetap)", format_rupiah(pkwt.dasar_upah))
+        m2.metric("Hak Uang Kompensasi PKWT", format_rupiah(pkwt.uang_kompensasi))
+
+        if nominal_transfer > 0:
+            selisih = nominal_transfer - pkwt.uang_kompensasi
+            if selisih < 0:
+                st.error(f"Nominal transfer kurang sebesar **{format_rupiah(abs(selisih))}** dari hak kompensasi resmi.")
+            elif selisih > 0:
+                st.success(f"Nominal transfer lebih besar **{format_rupiah(selisih)}** dari minimum regulasi.")
+            else:
+                st.success("Nominal transfer sudah tepat sesuai rumus PP 35/2021 Pasal 16.")
+
+
+def _render_csv_audit_page() -> None:
+    st.header("Audit Massal Dataset Payroll (CSV EDA & Deteksi Anomali)")
+    st.caption(
+        "Analisis data banyak karyawan sekaligus untuk mendeteksi kesalahan potongan BPJS TK "
+        "(seperti lupa batas atas upah JP) dan kurang bayar kompensasi PKWT."
+    )
+
+    c_up, c_sample = st.columns([3, 1.5])
+    with c_up:
+        csv_file = st.file_uploader("Upload file CSV payroll", type=["csv"], label_visibility="collapsed")
+    with c_sample:
+        use_sample = st.button("Gunakan Dataset Contoh (30 Karyawan)", use_container_width=True, type="primary")
+
+    if "audit_df_input" not in st.session_state:
+        if SAMPLE_PAYROLL_CSV_PATH.exists():
+            st.session_state.audit_df_input = pd.read_csv(SAMPLE_PAYROLL_CSV_PATH)
+        else:
+            st.session_state.audit_df_input = generate_sample_payroll_csv(SAMPLE_PAYROLL_CSV_PATH)
+
+    if csv_file is not None:
+        st.session_state.audit_df_input = pd.read_csv(csv_file)
+    elif use_sample:
+        st.session_state.audit_df_input = generate_sample_payroll_csv(SAMPLE_PAYROLL_CSV_PATH)
+
+    raw_df = st.session_state.audit_df_input
+    try:
+        summary = audit_payroll_dataframe(raw_df)
+    except Exception as exc:
+        st.error(f"Format CSV tidak sesuai: {exc}")
+        return
+
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Total Karyawan", f"{summary.total_karyawan}", f"PKWT: {summary.jumlah_pkwt} | PKWTT: {summary.jumlah_pkwtt}")
+    k2.metric("Rata-rata Upah Tetap", format_rupiah(summary.rata_rata_upah_tetap))
+    k3.metric("Karyawan Anomali", f"{summary.total_karyawan_bermasalah}", f"BPJS: {summary.jumlah_anomali_bpjs} | PKWT: {summary.jumlah_anomali_pkwt}")
+    k4.metric(
+        "Total Selisih Terdeteksi",
+        format_rupiah(summary.total_selisih_bpjs_rp + summary.total_kurang_bayar_pkwt_rp),
+    )
+
+    tab_eda, tab_table = st.tabs(["Visualisasi & EDA", "Tabel Hasil Audit"])
+    with tab_eda:
+        c_left, c_right = st.columns(2)
+        with c_left:
+            st.markdown("**Distribusi Status Audit**")
+            status_counts = summary.audited_df["status_audit"].value_counts()
+            st.bar_chart(status_counts)
+        with c_right:
+            st.markdown("**Sebaran Upah Tetap per Karyawan (Rp)**")
+            st.bar_chart(summary.audited_df.set_index("nama")["upah_tetap"])
+
+    with tab_table:
+        only_anom = st.checkbox("Tampilkan hanya karyawan berstatus ANOMALI", value=True)
+        view_df = summary.audited_df
+        if only_anom:
+            view_df = view_df[view_df["status_audit"] == "ANOMALI"]
+
+        st.dataframe(view_df, use_container_width=True, hide_index=True)
+
+        csv_bytes = summary.audited_df.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            label="Unduh Laporan Audit Lengkap (CSV)",
+            data=csv_bytes,
+            file_name="hasil_audit_payroll_hakkerja.csv",
+            mime="text/csv",
+        )
+
+
+def _render_corpus_page() -> None:
+    st.header("Korpus Regulasi Resmi Pemerintah")
+    stats = load_corpus_stats()
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Dokumen PDF Resmi", f"{stats.get('total_pdf_documents', 0)}")
+    m2.metric("Total Halaman PDF", f"{stats.get('total_pages', 0)}")
+    m3.metric("Total Pasal/Chunk Bersih", f"{stats.get('total_chunks', 0)}")
+
+    docs = stats.get("documents", [])
+    if docs:
+        df_docs = pd.DataFrame(docs)[
+            ["id", "title", "category", "source", "total_pages", "total_chunks"]
+        ]
+        st.dataframe(df_docs, use_container_width=True, hide_index=True)
+
+    st.subheader("Uji Pencarian Pasal (TF-IDF + Cosine Similarity)")
+    q = st.text_input("Masukkan kata kunci atau pertanyaan (misal: 'manfaat jkp 2025' atau 'anuitas dplk 20%'):")
+    if q:
+        hits = retrieve_official_passages(q, top_k=5)
+        if not hits:
+            st.warning("Tidak ada pasal yang cocok dengan kata kunci tersebut.")
+        for h in hits:
+            with st.expander(
+                f"[{h['similarity_score']:.3f}] {h['regulation_title']} — {h['pasal']} (Hal. {h['page']})"
+            ):
+                st.write(h["text"])
+
+
+def main() -> None:
+    _init_session_state()
+    selected_page = _render_sidebar()
+    if selected_page == "Konsultasi AI":
+        _render_chat_page()
+    elif selected_page == "Kalkulator & Monte Carlo":
+        _render_calculators_page()
+    elif selected_page == "Audit Massal CSV":
+        _render_csv_audit_page()
+    else:
+        _render_corpus_page()
+
+
+if __name__ == "__main__":
+    main()

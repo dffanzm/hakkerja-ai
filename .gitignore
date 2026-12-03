@@ -1,7 +1,8 @@
-# Environments
+# Environments & Secrets
 .env
 .env.*
 !.env.example
+.streamlit/secrets.toml
 
 # Python
 __pycache__/

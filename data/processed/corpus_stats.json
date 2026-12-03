@@ -1,0 +1,128 @@
+{
+  "total_pdf_documents": 10,
+  "total_pages": 444,
+  "total_chunks": 814,
+  "total_characters": 597331,
+  "documents": [
+    {
+      "id": "pp_35_2021",
+      "title": "PP Nomor 35 Tahun 2021 — PKWT, Alih Daya, Waktu Kerja & Istirahat, dan PHK",
+      "category": "Pesangon, PKWT & Lembur",
+      "source": "JDIH BPK RI",
+      "filename": "PP_35_2021_PKWT_Lembur_PHK.pdf",
+      "total_pages": 56,
+      "extracted_text_pages": 56,
+      "total_characters": 67079,
+      "total_chunks": 90,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "pp_45_2015",
+      "title": "PP Nomor 45 Tahun 2015 — Penyelenggaraan Program Jaminan Pensiun (JP)",
+      "category": "BPJS TK — Jaminan Pensiun",
+      "source": "JDIH BPK RI",
+      "filename": "PP_45_2015_Jaminan_Pensiun.pdf",
+      "total_pages": 34,
+      "extracted_text_pages": 34,
+      "total_characters": 34694,
+      "total_chunks": 49,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "pp_46_2015",
+      "title": "PP Nomor 46 Tahun 2015 — Penyelenggaraan Program Jaminan Hari Tua (JHT)",
+      "category": "BPJS TK — Jaminan Hari Tua",
+      "source": "JDIH BPK RI",
+      "filename": "PP_46_2015_Jaminan_Hari_Tua.pdf",
+      "total_pages": 31,
+      "extracted_text_pages": 31,
+      "total_characters": 34500,
+      "total_chunks": 47,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "pp_60_2015",
+      "title": "PP Nomor 60 Tahun 2015 — Perubahan PP 46/2015 tentang Jaminan Hari Tua",
+      "category": "BPJS TK — Jaminan Hari Tua",
+      "source": "JDIH BPK RI",
+      "filename": "PP_60_2015_Perubahan_JHT.pdf",
+      "total_pages": 4,
+      "extracted_text_pages": 4,
+      "total_characters": 3145,
+      "total_chunks": 4,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "pp_44_2015",
+      "title": "PP Nomor 44 Tahun 2015 — Penyelenggaraan Program JKK dan JKM",
+      "category": "BPJS TK — JKK & JKM",
+      "source": "JDIH BPK RI",
+      "filename": "PP_44_2015_JKK_JKM.pdf",
+      "total_pages": 68,
+      "extracted_text_pages": 67,
+      "total_characters": 74413,
+      "total_chunks": 98,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "pp_37_2021",
+      "title": "PP Nomor 37 Tahun 2021 — Penyelenggaraan Program Jaminan Kehilangan Pekerjaan (JKP)",
+      "category": "BPJS TK — JKP",
+      "source": "JDIH BPK RI",
+      "filename": "PP_37_2021_Jaminan_Kehilangan_Pekerjaan.pdf",
+      "total_pages": 34,
+      "extracted_text_pages": 34,
+      "total_characters": 40259,
+      "total_chunks": 67,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "pp_6_2025",
+      "title": "PP Nomor 6 Tahun 2025 — Perubahan PP 37/2021 tentang Program JKP",
+      "category": "BPJS TK — JKP",
+      "source": "JDIH BPK RI",
+      "filename": "PP_6_2025_Perubahan_JKP.pdf",
+      "total_pages": 16,
+      "extracted_text_pages": 16,
+      "total_characters": 21944,
+      "total_chunks": 22,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "pp_68_2009",
+      "title": "PP Nomor 68 Tahun 2009 — Tarif PPh 21 Final Pesangon, Manfaat Pensiun, THT, dan JHT",
+      "category": "Pajak Pesangon, DPLK & JHT",
+      "source": "JDIH BPK RI",
+      "filename": "PP_68_2009_PPh21_Pesangon_Pensiun_JHT.pdf",
+      "total_pages": 14,
+      "extracted_text_pages": 14,
+      "total_characters": 19600,
+      "total_chunks": 23,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "uu_11_1992",
+      "title": "UU Nomor 11 Tahun 1992 — Dana Pensiun (DPLK & DPPK)",
+      "category": "DPLK & Dana Pensiun",
+      "source": "JDIH BPK RI",
+      "filename": "UU_11_1992_Dana_Pensiun.pdf",
+      "total_pages": 71,
+      "extracted_text_pages": 71,
+      "total_characters": 81827,
+      "total_chunks": 117,
+      "is_scanned_pdf": false
+    },
+    {
+      "id": "pojk_27_2023",
+      "title": "POJK Nomor 27 Tahun 2023 — Penyelenggaraan Usaha Dana Pensiun",
+      "category": "DPLK & Dana Pensiun",
+      "source": "OJK RI",
+      "filename": "POJK_27_2023_Dana_Pensiun.pdf",
+      "total_pages": 116,
+      "extracted_text_pages": 116,
+      "total_characters": 219870,
+      "total_chunks": 297,
+      "is_scanned_pdf": false
+    }
+  ]
+}
