@@ -1,0 +1,21 @@
+# Backend REST API dependencies (Full Data Science stack: scikit-learn + numpy + pandas)
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-multipart>=0.0.10
+
+# AI & Multi-Provider LLM
+langchain>=1.0.0
+langchain-core>=1.0.0
+langchain-google-genai>=4.0.0
+langchain-openai>=0.3.0
+google-genai>=1.0.0
+
+# Data Science, TF-IDF RAG & PDF OCR Fallback
+scikit-learn>=1.5.0
+pypdf>=5.0.0
+pandas>=2.0.0
+numpy>=2.0.0
+
+# Utilities
+python-dotenv>=1.0.0
+requests>=2.31.0

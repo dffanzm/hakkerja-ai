@@ -1,5 +1,8 @@
 # Core Web & AI Frameworks
 streamlit>=1.40.0
+fastapi>=0.115.0
+uvicorn>=0.30.0
+python-multipart>=0.0.10
 langchain>=1.0.0
 langchain-core>=1.0.0
 langchain-google-genai>=4.0.0

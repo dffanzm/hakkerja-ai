@@ -1,0 +1,197 @@
+{
+  "metadata": {
+    "domain": "Hak Kepegawaian & Ketenagakerjaan Indonesia",
+    "version": "1.0.0",
+    "focus_topics": [
+      "DPLK (Dana Pensiun Lembaga Keuangan)",
+      "Dana Pensiun & DPPK",
+      "BPJS Ketenagakerjaan (JHT, JP, JKK, JKM, JKP)",
+      "Pesangon & Hak PHK (PP 35/2021)",
+      "Kompensasi PKWT",
+      "Upah Lembur & Komponen Upah"
+    ],
+    "disclaimer": "Ringkasan regulasi ini disusun untuk tujuan edukasi dan simulasi awal. Untuk keputusan hukum final atau perpajakan resmi, verifikasi kembali dengan peraturan terbaru (UU, PP, POJK) dan HRD/konsultan resmi."
+  },
+  "documents": [
+    {
+      "id": "dplk_overview",
+      "category": "DPLK & Dana Pensiun",
+      "title": "DPLK (Dana Pensiun Lembaga Keuangan) — Program Pensiun Iuran Pasti (PPIP)",
+      "regulations": [
+        "UU No. 4 Tahun 2023 tentang P2SK (mengubah UU No. 11/1992 tentang Dana Pensiun)",
+        "POJK No. 27 Tahun 2023 tentang Penyelenggaraan Usaha Dana Pensiun",
+        "PP No. 68 Tahun 2009 tentang Tarif PPh Pasal 21 Final Manfaat Pensiun Sekaligus"
+      ],
+      "keywords": [
+        "dplk",
+        "dana pensiun",
+        "ppip",
+        "anuitas",
+        "pensiun",
+        "iuran pasti",
+        "pajak dplk",
+        "pph 21 pensiun",
+        "pencairan dplk",
+        "dppk"
+      ],
+      "summary": "DPLK adalah Dana Pensiun yang dibentuk oleh bank atau perusahaan asuransi jiwa untuk menyelenggarakan Program Pensiun Iuran Pasti (PPIP), baik untuk karyawan perusahaan maupun pekerja mandiri.",
+      "key_rules": [
+        "Akumulasi saldo DPLK berasal dari: (Saldo Awal + Total Iuran Pekerja & Pemberi Kerja + Hasil Pengembangan/Investasi) dikurangi biaya pengelolaan (fee) dan biaya administrasi.",
+        "Iuran DPLK tidak terikat persentase tunggal wajib secara nasional seperti BPJS TK; besarannya mengikuti kebijakan perusahaan (misalnya 3%–10% dari gaji pokok) atau setoran sukarela peserta.",
+        "Pencairan manfaat pensiun: sesuai ketentuan POJK No. 27/2023, peserta dapat mengambil sekaligus maksimal 20% dan sisanya 80% dibayarkan berkala (anuitas/pembayaran berkala), KECUALI jika saldo manfaat pensiun setelah dipotong 20% berada di bawah batas nilai tertentu (ketentuan umum saldo <= Rp500 juta atau batas anuitas yang berlaku) sehingga dapat dibayarkan sekaligus (lumpsum).",
+        "Pajak pencairan sekaligus (PP No. 68 Tahun 2009): 0% untuk penghasilan bruto sampai dengan Rp50.000.000, dan 5% untuk penghasilan bruto di atas Rp50.000.000.",
+        "Jika dicairkan sebelum usia pensiun dipercepat (penarikan dana tertentu sebelum pensiun), dapat dikenakan tarif PPh 21 progresif Pasal 17 dan ketentuan khusus pengelola DPLK."
+      ],
+      "formula": "Proyeksi Saldo Akhir (Compound Monthly) = Saldo_Awal * (1 + r/12)^n + Iuran_Bulanan * [((1 + r/12)^n - 1) / (r/12)], dengan r = estimasi return tahunan bersih dan n = jumlah bulan menabung."
+    },
+    {
+      "id": "perbandingan_dplk_dppk_bpjstk",
+      "category": "DPLK & Dana Pensiun",
+      "title": "Perbedaan DPLK, DPPK, JHT, dan JP (BPJS Ketenagakerjaan)",
+      "regulations": [
+        "UU No. 4 Tahun 2023 (P2SK)",
+        "UU No. 40 Tahun 2004 tentang SJSN",
+        "PP No. 45/2015 & PP No. 46/2015"
+      ],
+      "keywords": [
+        "beda dplk",
+        "perbedaan",
+        "dppk",
+        "jht",
+        "jp",
+        "bpjs",
+        "dana pensiun",
+        "pensiun"
+      ],
+      "summary": "Banyak pekerja tertukar antara BPJS TK (wajib negara) dengan DPLK/DPPK (program tambahan perusahaan/mandiri).",
+      "key_rules": [
+        "BPJS TK (JHT & JP) bersifat WAJIB sesuai UU SJSN untuk pekerja penerima upah.",
+        "JHT (Jaminan Hari Tua) sifatnya tabungan hari tua yang dibayarkan sekaligus (lumpsum) dengan iuran 5,7% (3,7% perusahaan + 2% pekerja).",
+        "JP (Jaminan Pensiun) BPJS TK sifatnya uang pensiun bulanan seumur hidup (jika masa iur >= 15 tahun) dengan iuran 3% (2% perusahaan + 1% pekerja) yang punya batas atas upah perhitungan.",
+        "DPLK (Dana Pensiun Lembaga Keuangan) bersifat SUKARELA/TAMBAHAN yang dikelola bank/asuransi (misal DPLK BRI, BNI, Mandiri, Manulife, AIA, dll.) dengan skema Iuran Pasti (PPIP) dan pilihan paket investasi (pasar uang, pendapatan tetap, saham/campuran).",
+        "DPPK (Dana Pensiun Pemberi Kerja) didirikan langsung oleh perusahaan sendiri (umumnya BUMN/korporasi besar) dan bisa berbentuk PPMP (Manfaat Pasti) atau PPIP (Iuran Pasti)."
+      ],
+      "formula": "Program wajib negara = BPJS TK (JHT + JP). Program tambahan korporasi/mandiri = DPLK atau DPPK."
+    },
+    {
+      "id": "bpjs_tk_jht_jp",
+      "category": "BPJS Ketenagakerjaan",
+      "title": "Iuran & Manfaat BPJS Ketenagakerjaan: JHT, JP, JKK, JKM, JKP",
+      "regulations": [
+        "PP No. 44 Tahun 2015 jo PP No. 82 Tahun 2019 (JKK & JKM)",
+        "PP No. 45 Tahun 2015 (Jaminan Pensiun / JP)",
+        "PP No. 46 Tahun 2015 jo PP No. 60 Tahun 2015 (JHT)",
+        "PP No. 37 Tahun 2021 jo PP No. 6 Tahun 2025 (JKP)"
+      ],
+      "keywords": [
+        "bpjs",
+        "bpjs tk",
+        "ketenagakerjaan",
+        "jht",
+        "jp",
+        "jkk",
+        "jkm",
+        "jkp",
+        "iuran",
+        "potongan gaji",
+        "slip gaji",
+        "jaminan pensiun",
+        "jaminan hari tua"
+      ],
+      "summary": "Rincian persentase iuran BPJS Ketenagakerjaan antara porsi pemberi kerja dan potongan upah pekerja untuk segmen Penerima Upah (PU).",
+      "key_rules": [
+        "JHT (Jaminan Hari Tua): Total 5,7% dari upah tetap (Upah Pokok + Tunjangan Tetap) -> 3,7% ditanggung perusahaan, 2% dipotong dari gaji pekerja.",
+        "JP (Jaminan Pensiun): Total 3% -> 2% ditanggung perusahaan, 1% dipotong dari gaji pekerja. Terdapat batas maksimal upah dasar perhitungan JP (diperbarui tiap tahun oleh BPJS TK; acuan 2025 adalah Rp10.547.400/bulan). Jika gaji melebihi batas atas, iuran JP dihitung dari batas atas tersebut.",
+        "JKK (Jaminan Kecelakaan Kerja): 100% ditanggung perusahaan. Tarif 0,24% (sangat rendah), 0,54% (rendah), 0,89% (sedang), 1,27% (tinggi), hingga 1,74% (sangat tinggi) sesuai kelompok risiko usaha.",
+        "JKM (Jaminan Kematian): 0,30% dari upah, 100% ditanggung perusahaan.",
+        "JKP (Jaminan Kehilangan Pekerjaan): Tidak memotong gaji pekerja (berasal dari rekomposisi iuran JKK/JKM dan subsidi pemerintah). Memberikan manfaat uang tunai bagi korban PHK yang memenuhi syarat kepesertaan (beserta akses informasi pasar kerja dan pelatihan kerja).",
+        "Total potongan BPJS TK standar di slip gaji pekerja hanya 3% (2% JHT + 1% JP dengan cap upah JP)."
+      ],
+      "formula": "Potongan Pekerja/bulan = (2% * Upah_Tetap) + (1% * min(Upah_Tetap, Batas_Atas_JP)). Tanggungan Perusahaan/bulan = (3,7% + JKK% + 0,3%) * Upah_Tetap + (2% * min(Upah_Tetap, Batas_Atas_JP))."
+    },
+    {
+      "id": "pesangon_phk",
+      "category": "Pesangon & PHK",
+      "title": "Perhitungan Uang Pesangon (UP), UPMK, UPH, dan Pajak Pesangon",
+      "regulations": [
+        "UU No. 6 Tahun 2023 tentang Penetapan Perppu Cipta Kerja",
+        "PP No. 35 Tahun 2021 (Pasal 40–58)",
+        "PP No. 68 Tahun 2009 tentang PPh 21 Final Uang Pesangon"
+      ],
+      "keywords": [
+        "pesangon",
+        "phk",
+        "upmk",
+        "uph",
+        "uang pisah",
+        "resign",
+        "mengundurkan diri",
+        "efisiensi",
+        "pensiun",
+        "pajak pesangon",
+        "pp 35"
+      ],
+      "summary": "Komponen hak pekerja tetap (PKWTT) saat terjadi PHK terdiri dari Uang Pesangon (UP), Uang Penghargaan Masa Kerja (UPMK), dan Uang Penggantian Hak (UPH), dengan pengali yang berbeda-beda tergantung alasan PHK.",
+      "key_rules": [
+        "Tabel Uang Pesangon (UP) Pasal 40 ayat (2) PP 35/2021: <1 thn = 1 bln; 1-<2 thn = 2 bln; 2-<3 thn = 3 bln; 3-<4 thn = 4 bln; 4-<5 thn = 5 bln; 5-<6 thn = 6 bln; 6-<7 thn = 7 bln; 7-<8 thn = 8 bln; >=8 thn = 9 bln upah.",
+        "Tabel UPMK Pasal 40 ayat (3) PP 35/2021: <3 thn = 0; 3-<6 thn = 2 bln; 6-<9 thn = 3 bln; 9-<12 thn = 4 bln; 12-<15 thn = 5 bln; 15-<18 thn = 6 bln; 18-<21 thn = 7 bln; 21-<24 thn = 8 bln; >=24 thn = 10 bln upah.",
+        "Faktor pengali umum per alasan PHK: Pensiun = 1,75x UP + 1x UPMK + UPH (jika perusahaan mengikutsertakan program pensiun seperti DPLK/DPPK, iuran yang dibayar perusahaan dapat diperhitungkan dengan uang pesangon/UPMK sesuai Pasal 56 PP 35/2021); Efisiensi untuk mencegah kerugian = 1x UP + 1x UPMK + UPH; Efisiensi karena kerugian = 0,5x UP + 1x UPMK + UPH; Perusahaan tutup karena rugi = 0,5x UP + 1x UPMK + UPH; Pekerja meninggal dunia = 2x UP + 1x UPMK + UPH; Mengundurkan diri atas kemauan sendiri = UPH + Uang Pisah (tidak mendapat UP & UPMK).",
+        "Komponen upah dasar perhitungan pesangon = Upah Pokok + Tunjangan Tetap.",
+        "Tarif PPh 21 Final Pesangon (PP 68/2009): 0% untuk s.d. Rp50 juta; 5% untuk >Rp50 juta s.d. Rp100 juta; 15% untuk >Rp100 juta s.d. Rp500 juta; 25% untuk >Rp500 juta (progresif berlapis)."
+      ],
+      "formula": "Total Bruto = (Pengali_UP * Bulan_UP * Upah) + (Pengali_UPMK * Bulan_UPMK * Upah) + UPH."
+    },
+    {
+      "id": "kompensasi_pkwt",
+      "category": "Kompensasi PKWT",
+      "title": "Uang Kompensasi Pekerja Kontrak (PKWT)",
+      "regulations": [
+        "PP No. 35 Tahun 2021 Pasal 15, 16, dan 17"
+      ],
+      "keywords": [
+        "pkwt",
+        "kontrak",
+        "kompensasi",
+        "uang kompensasi",
+        "slip",
+        "tunjangan tetap",
+        "tunjangan tidak tetap",
+        "akhir kontrak"
+      ],
+      "summary": "Pengusaha wajib memberikan uang kompensasi kepada pekerja PKWT yang memiliki masa kerja minimal 1 bulan secara terus-menerus saat jangka waktu PKWT berakhir.",
+      "key_rules": [
+        "Rumus resmi Pasal 16 PP 35/2021: (Masa Kerja dalam Bulan / 12) x 1 Bulan Upah.",
+        "Untuk masa kerja tepat 12 bulan secara terus-menerus, kompensasi sebesar 1 bulan upah penuh.",
+        "Dasar upah = Upah Pokok + Tunjangan Tetap. Tunjangan tidak tetap (seperti uang makan berbasis kehadiran atau uang transport harian) TIDAK termasuk dasar perhitungan.",
+        "Diberikan juga saat perpanjangan PKWT (untuk periode kontrak sebelum perpanjangan) dan saat salah satu pihak mengakhiri kontrak sebelum jangka waktu berakhir (dihitung proporsional sesuai masa kerja yang telah dijalani).",
+        "Pekerja kontrak (PKWT) tidak mendapat pesangon PHK seperti PKWTT, melainkan mendapat Uang Kompensasi PKWT."
+      ],
+      "formula": "Uang Kompensasi PKWT = (Masa_Kerja_Bulan / 12) * (Upah_Pokok + Tunjangan_Tetap)."
+    },
+    {
+      "id": "upah_lembur_jam_kerja",
+      "category": "Upah & Lembur",
+      "title": "Batas Jam Kerja dan Perhitungan Upah Kerja Lembur",
+      "regulations": [
+        "PP No. 35 Tahun 2021 Pasal 21–34"
+      ],
+      "keywords": [
+        "lembur",
+        "overtime",
+        "jam kerja",
+        "upah sejam",
+        "173",
+        "tarif lembur"
+      ],
+      "summary": "Ketentuan jam kerja reguler, batas maksimal jam lembur, dan rumus resmi perhitungan upah lembur di Indonesia.",
+      "key_rules": [
+        "Waktu kerja standar: 40 jam per minggu (7 jam/hari untuk 6 hari kerja, atau 8 jam/hari untuk 5 hari kerja).",
+        "Batas maksimal lembur: 4 jam per hari dan 18 jam per minggu (tidak termasuk lembur pada hari istirahat mingguan/libur nasional).",
+        "Upah sejam = 1/173 x Upah Sebulan (Upah Pokok + Tunjangan Tetap; jika tunjangan tetap tidak ada dan upah terdiri dari pokok + tidak tetap, dasar perhitungan minimal 75% dari total upah).",
+        "Tarif lembur hari kerja biasa: jam ke-1 = 1,5x upah sejam; jam ke-2 dan seterusnya = 2x upah sejam.",
+        "Tarif lembur hari istirahat mingguan/libur resmi (sistem 5 hari kerja): jam ke-1 s.d. ke-8 = 2x; jam ke-9 = 3x; jam ke-10 s.d. ke-12 = 4x upah sejam."
+      ],
+      "formula": "Upah Sejam = Upah_Sebulan / 173. Lembur Hari Biasa (k jam) = Upah_Sejam * (1.5 + max(0, k - 1) * 2)."
+    }
+  ]
+}
