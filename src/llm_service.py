@@ -1,8 +1,9 @@
-"""Layanan integrasi LangChain + Google Gemini dengan Tool Calling & Ekstraksi Slip JSON."""
+"""Layanan Multi-Provider LLM (Google Gemini, NVIDIA NIM, DeepSeek) dengan Auto-Fallback."""
 
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
 from typing import Any, Dict, List, Optional
@@ -10,6 +11,8 @@ from typing import Any, Dict, List, Optional
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_openai import ChatOpenAI
+from pypdf import PdfReader
 
 from src.analytics import run_dplk_monte_carlo
 from src.calculators import (
@@ -19,7 +22,16 @@ from src.calculators import (
     calculate_pkwt_compensation,
     format_rupiah,
 )
-from src.config import DEFAULT_MODEL, DEFAULT_TEMPERATURE, get_api_key
+from src.config import (
+    DEEPSEEK_MODEL,
+    DEFAULT_MODEL,
+    DEFAULT_TEMPERATURE,
+    NVIDIA_CHAT_MODEL,
+    NVIDIA_VISION_MODEL,
+    get_api_key,
+    get_deepseek_api_key,
+    get_nvidia_api_key,
+)
 from src.knowledge import (
     format_context_for_prompt,
     retrieve_official_passages,
@@ -27,9 +39,25 @@ from src.knowledge import (
 )
 from src.prompts import SYSTEM_PROMPT
 
+PROVIDER_LABELS: Dict[str, str] = {
+    "auto": "Auto (Gemini → NVIDIA → DeepSeek)",
+    "gemini": f"Google Gemini ({DEFAULT_MODEL})",
+    "nvidia": "NVIDIA NIM (Nemotron 3.5)",
+    "deepseek": f"DeepSeek ({DEEPSEEK_MODEL})",
+}
+
+
+def get_provider_status() -> Dict[str, bool]:
+    """Cek ketersediaan masing-masing API key."""
+    return {
+        "gemini": bool(get_api_key()),
+        "nvidia": bool(get_nvidia_api_key()),
+        "deepseek": bool(get_deepseek_api_key()),
+    }
+
 
 # ---------------------------------------------------------------------------
-# Tool Calling Deterministik (Gemini memanggil Python untuk semua hitungan)
+# Tool Calling Deterministik (Python menghitung semua angka & simulasi)
 # ---------------------------------------------------------------------------
 
 @tool
@@ -173,8 +201,12 @@ CALCULATOR_TOOLS = [
 TOOL_MAP = {t.name: t for t in CALCULATOR_TOOLS}
 
 
+# ---------------------------------------------------------------------------
+# Helper Pesan & Ekstraksi Konteks
+# ---------------------------------------------------------------------------
+
 def extract_clean_text(content: Any) -> str:
-    """Ekstrak teks bersih dari berbagai format output LangChain / Gemini."""
+    """Ekstrak teks bersih dari berbagai format output LangChain / Gemini / OpenAI."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -194,8 +226,22 @@ def extract_clean_text(content: Any) -> str:
     return str(content)
 
 
-def _build_human_message(text: str, attached_file: Optional[Dict[str, Any]]) -> HumanMessage:
-    """Bangun HumanMessage yang mendukung teks, gambar, PDF, dan file TXT."""
+def _extract_pdf_text_fallback(raw_bytes: bytes) -> str:
+    """Ekstrak teks PDF lokal via pypdf untuk model yang tidak menerima PDF biner."""
+    try:
+        reader = PdfReader(io.BytesIO(raw_bytes))
+        pages_text = [p.extract_text() or "" for p in reader.pages]
+        return "\n\n".join(t.strip() for t in pages_text if t.strip())
+    except Exception:
+        return ""
+
+
+def _build_human_message(
+    text: str,
+    attached_file: Optional[Dict[str, Any]],
+    provider: str,
+) -> HumanMessage:
+    """Bangun HumanMessage sesuai format multimodal masing-masing provider."""
     if not attached_file:
         return HumanMessage(content=text)
 
@@ -203,7 +249,7 @@ def _build_human_message(text: str, attached_file: Optional[Dict[str, Any]]) -> 
     raw_bytes: bytes = attached_file["bytes"]
     file_name: str = attached_file.get("name", "dokumen")
 
-    if mime.startswith("image/") or mime == "application/pdf":
+    if provider == "gemini" and (mime.startswith("image/") or mime == "application/pdf"):
         b64_data = base64.b64encode(raw_bytes).decode("utf-8")
         return HumanMessage(
             content=[
@@ -212,34 +258,131 @@ def _build_human_message(text: str, attached_file: Optional[Dict[str, Any]]) -> 
             ]
         )
 
+    if provider == "nvidia" and mime.startswith("image/"):
+        b64_data = base64.b64encode(raw_bytes).decode("utf-8")
+        return HumanMessage(
+            content=[
+                {"type": "text", "text": text},
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_data}"}},
+            ]
+        )
+
+    if mime == "application/pdf":
+        pdf_text = _extract_pdf_text_fallback(raw_bytes)
+        if pdf_text:
+            return HumanMessage(
+                content=f"{text}\n\n[Isi PDF: {file_name}]\n```\n{pdf_text[:15000]}\n```"
+            )
+        raise ValueError(f"Provider '{provider}' tidak mendukung PDF hasil scan gambar secara langsung.")
+
+    if mime.startswith("image/"):
+        raise ValueError(f"Provider '{provider}' tidak mendukung input gambar untuk OCR.")
+
     try:
         decoded_text = raw_bytes.decode("utf-8")
     except UnicodeDecodeError:
         decoded_text = raw_bytes.decode("latin-1", errors="replace")
 
-    combined = (
-        f"{text}\n\n"
-        f"[Lampiran Berkas Teks: {file_name}]\n"
-        f"```\n{decoded_text[:15000]}\n```"
+    return HumanMessage(
+        content=f"{text}\n\n[Lampiran Berkas Teks: {file_name}]\n```\n{decoded_text[:15000]}\n```"
     )
-    return HumanMessage(content=combined)
+
+
+def _create_llm(provider: str, has_image: bool, temperature: float) -> tuple[Any, str]:
+    """Buat instance LangChain ChatModel untuk provider tertentu."""
+    if provider == "gemini":
+        api_key = get_api_key()
+        if not api_key:
+            raise ValueError("GOOGLE_API_KEY belum terpasang.")
+        llm = ChatGoogleGenerativeAI(
+            model=DEFAULT_MODEL,
+            google_api_key=api_key,
+            temperature=temperature,
+        )
+        return llm, f"Google Gemini ({DEFAULT_MODEL})"
+
+    if provider == "nvidia":
+        api_key = get_nvidia_api_key()
+        if not api_key:
+            raise ValueError("NVIDIA_API_KEY belum terpasang.")
+        model_id = NVIDIA_VISION_MODEL if has_image else NVIDIA_CHAT_MODEL
+        llm = ChatOpenAI(
+            model=model_id,
+            api_key=api_key,
+            base_url="https://integrate.api.nvidia.com/v1",
+            temperature=temperature,
+            max_tokens=2048,
+        )
+        return llm, f"NVIDIA NIM ({model_id})"
+
+    if provider == "deepseek":
+        api_key = get_deepseek_api_key()
+        if not api_key:
+            raise ValueError("DEEPSEEK_API_KEY belum terpasang.")
+        llm = ChatOpenAI(
+            model=DEEPSEEK_MODEL,
+            api_key=api_key,
+            base_url="https://api.deepseek.com",
+            temperature=temperature,
+            max_tokens=2048,
+        )
+        return llm, f"DeepSeek ({DEEPSEEK_MODEL})"
+
+    raise ValueError(f"Provider tidak dikenal: {provider}")
+
+
+def _invoke_with_tools(
+    llm: Any,
+    messages: List[BaseMessage],
+) -> tuple[str, List[str]]:
+    """Jalankan LLM dengan Tool Calling kalkulator Python (fallback tanpa tools jika ditolak)."""
+    tools_used: List[str] = []
+    try:
+        llm_with_tools = llm.bind_tools(CALCULATOR_TOOLS)
+        response = llm_with_tools.invoke(messages)
+        for _ in range(3):
+            tool_calls = getattr(response, "tool_calls", None) or []
+            if not tool_calls:
+                break
+            messages.append(response)
+            for call in tool_calls:
+                tname = call["name"]
+                targs = call.get("args", {})
+                tools_used.append(tname)
+                tool_fn = TOOL_MAP.get(tname)
+                if tool_fn is not None:
+                    try:
+                        output = tool_fn.invoke(targs)
+                    except Exception as exc:
+                        output = f"Error eksekusi tool {tname}: {exc}"
+                else:
+                    output = f"Tool {tname} tidak ditemukan."
+                messages.append(ToolMessage(content=str(output), tool_call_id=call["id"]))
+            response = llm_with_tools.invoke(messages)
+        text = extract_clean_text(response.content).strip()
+        if text:
+            return text, list(dict.fromkeys(tools_used))
+    except Exception as exc:
+        # Jika error khusus karena model/provider tidak mendukung tool calling, coba sekali tanpa bind_tools
+        err_low = str(exc).lower()
+        if "tool" not in err_low and "function" not in err_low:
+            raise
+
+    response = llm.invoke(messages)
+    return extract_clean_text(response.content).strip(), []
 
 
 def generate_chat_reply(
     chat_history: List[Dict[str, Any]],
     latest_query: str,
-    model_name: str = DEFAULT_MODEL,
+    provider: str = "auto",
     temperature: float = DEFAULT_TEMPERATURE,
-) -> tuple[str, List[Dict[str, Any]], List[str]]:
-    """Kirim percakapan ke Gemini dengan RAG pasal resmi + Tool Calling kalkulator Python.
+) -> tuple[str, List[Dict[str, Any]], List[str], str]:
+    """Kirim percakapan ke LLM dengan RAG pasal resmi + Tool Calling + Auto-Fallback.
 
     Returns:
-        Tuple (clean_reply_text, official_passages, tools_used)
+        Tuple (clean_reply_text, official_passages, tools_used, provider_used_label)
     """
-    api_key = get_api_key()
-    if not api_key:
-        raise ValueError("GOOGLE_API_KEY / GEMINI_API_KEY belum terpasang di file .env.")
-
     official_passages = retrieve_official_passages(latest_query, top_k=4)
     summary_cards = retrieve_summary_cards(latest_query, top_k=2)
     kb_context = format_context_for_prompt(official_passages, summary_cards)
@@ -257,57 +400,41 @@ def generate_chat_reply(
         else f"{SYSTEM_PROMPT}{tool_instruction}"
     )
 
-    messages: List[BaseMessage] = [SystemMessage(content=full_system_prompt)]
-    for item in chat_history:
-        role = item.get("role")
-        if role == "user":
-            messages.append(_build_human_message(item.get("text", ""), item.get("file")))
-        elif role == "assistant":
-            messages.append(AIMessage(content=item.get("text", "")))
-
-    llm = ChatGoogleGenerativeAI(
-        model=model_name,
-        google_api_key=api_key,
-        temperature=temperature,
+    has_image = any(
+        (item.get("file") or {}).get("mime", "").lower().startswith("image/")
+        for item in chat_history
+        if item.get("role") == "user"
     )
-    llm_with_tools = llm.bind_tools(CALCULATOR_TOOLS)
 
-    tools_used: List[str] = []
-    response = llm_with_tools.invoke(messages)
+    candidates = ["gemini", "nvidia", "deepseek"] if provider == "auto" else [provider]
+    errors: List[str] = []
 
-    # Eksekusi tool calling maksimal 3 putaran
-    for _ in range(3):
-        tool_calls = getattr(response, "tool_calls", None) or []
-        if not tool_calls:
-            break
-        messages.append(response)
-        for call in tool_calls:
-            tname = call["name"]
-            targs = call.get("args", {})
-            tools_used.append(tname)
-            tool_fn = TOOL_MAP.get(tname)
-            if tool_fn is not None:
-                try:
-                    output = tool_fn.invoke(targs)
-                except Exception as exc:
-                    output = f"Error eksekusi tool {tname}: {exc}"
-            else:
-                output = f"Tool {tname} tidak ditemukan."
-            messages.append(ToolMessage(content=str(output), tool_call_id=call["id"]))
-        response = llm_with_tools.invoke(messages)
+    for prov in candidates:
+        try:
+            llm, label = _create_llm(prov, has_image=has_image, temperature=temperature)
+            messages: List[BaseMessage] = [SystemMessage(content=full_system_prompt)]
+            for item in chat_history:
+                role = item.get("role")
+                if role == "user":
+                    messages.append(_build_human_message(item.get("text", ""), item.get("file"), prov))
+                elif role == "assistant":
+                    messages.append(AIMessage(content=item.get("text", "")))
 
-    return extract_clean_text(response.content), official_passages, list(dict.fromkeys(tools_used))
+            reply_text, tools_used = _invoke_with_tools(llm, messages)
+            if not reply_text:
+                raise ValueError(f"Respons kosong dari {label}")
+            return reply_text, official_passages, tools_used, label
+        except Exception as exc:
+            errors.append(f"{prov}: {exc}")
+
+    raise RuntimeError("Semua provider LLM gagal merespons:\n- " + "\n- ".join(errors))
 
 
 def extract_slip_data(
     attached_file: Dict[str, Any],
-    model_name: str = DEFAULT_MODEL,
-) -> Dict[str, Any]:
-    """Ekstrak angka kunci dari foto/PDF/teks slip gaji atau slip PKWT ke JSON terstruktur."""
-    api_key = get_api_key()
-    if not api_key:
-        raise ValueError("GOOGLE_API_KEY / GEMINI_API_KEY belum terpasang di file .env.")
-
+    provider: str = "auto",
+) -> tuple[Dict[str, Any], str]:
+    """Ekstrak angka kunci dari foto/PDF/teks slip gaji ke JSON terstruktur (Gemini / NVIDIA Vision)."""
     extraction_prompt = """Anda adalah mesin OCR & ekstraksi data keuangan slip gaji/kontrak kerja Indonesia.
 Baca dokumen yang dilampirkan dan kembalikan HANYA JSON valid (tanpa markdown, tanpa penjelasan lain) dengan schema persis berikut:
 {
@@ -323,11 +450,29 @@ Baca dokumen yang dilampirkan dan kembalikan HANYA JSON valid (tanpa markdown, t
   "ringkasan_dokumen": string (1-2 kalimat singkat isi dokumen)
 }"""
 
-    llm = ChatGoogleGenerativeAI(model=model_name, google_api_key=api_key, temperature=0.0)
-    msg = _build_human_message(extraction_prompt, attached_file)
-    raw = extract_clean_text(llm.invoke([msg]).content).strip()
+    is_image = (attached_file.get("mime") or "").lower().startswith("image/")
+    if provider == "auto":
+        candidates = ["gemini", "nvidia"]
+    elif provider == "deepseek" and is_image:
+        # DeepSeek tidak mendukung input gambar, otomatis arahkan ke Vision provider
+        candidates = ["gemini", "nvidia"]
+    else:
+        candidates = [provider]
 
-    # Bersihkan blok kode ```json ... ``` jika model tetap membungkusnya
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
-    data = json.loads(cleaned)
-    return data
+    errors: List[str] = []
+    for prov in candidates:
+        try:
+            llm, label = _create_llm(prov, has_image=True, temperature=0.0)
+            msg = _build_human_message(extraction_prompt, attached_file, prov)
+            raw = extract_clean_text(llm.invoke([msg]).content).strip()
+            cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
+            # Ambil blok JSON terluar jika ada teks tambahan
+            match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+            if match:
+                cleaned = match.group(0)
+            data = json.loads(cleaned)
+            return data, label
+        except Exception as exc:
+            errors.append(f"{prov}: {exc}")
+
+    raise RuntimeError("Gagal mengekstrak dokumen:\n- " + "\n- ".join(errors))

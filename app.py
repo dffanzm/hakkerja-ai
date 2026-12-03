@@ -25,10 +25,14 @@ from src.config import (
     DEFAULT_BPJS_JP_WAGE_CAP,
     SAMPLE_PAYROLL_CSV_PATH,
     SAMPLE_SLIP_PATH,
-    get_api_key,
 )
 from src.knowledge import load_corpus_stats, retrieve_official_passages
-from src.llm_service import extract_slip_data, generate_chat_reply
+from src.llm_service import (
+    PROVIDER_LABELS,
+    extract_slip_data,
+    generate_chat_reply,
+    get_provider_status,
+)
 from src.prompts import SUGGESTED_PROMPTS
 
 st.set_page_config(
@@ -70,6 +74,7 @@ def _init_session_state() -> None:
         "pending_file": None,
         "extracted_slip": None,
         "nav_page": "Konsultasi AI",
+        "llm_provider": "auto",
     }
     for k, v in defaults.items():
         if k not in st.session_state:
@@ -90,6 +95,24 @@ def _render_sidebar() -> str:
         current_idx = pages.index(st.session_state.nav_page) if st.session_state.nav_page in pages else 0
         selected = st.radio("Menu Utama", options=pages, index=current_idx)
         st.session_state.nav_page = selected
+
+        st.divider()
+        st.markdown("**Model & Fallback AI**")
+        provider_keys = list(PROVIDER_LABELS.keys())
+        cur_prov = st.session_state.llm_provider if st.session_state.llm_provider in provider_keys else "auto"
+        st.session_state.llm_provider = st.selectbox(
+            "Provider LLM",
+            options=provider_keys,
+            index=provider_keys.index(cur_prov),
+            format_func=lambda k: PROVIDER_LABELS[k],
+            label_visibility="collapsed",
+        )
+        p_status = get_provider_status()
+        status_badges = " · ".join(
+            f"{name} {'✓' if ok else '✗'}"
+            for name, ok in [("Gemini", p_status["gemini"]), ("NVIDIA", p_status["nvidia"]), ("DeepSeek", p_status["deepseek"])]
+        )
+        st.caption(f"API Aktif: {status_badges}")
 
         st.divider()
         if selected == "Konsultasi AI":
@@ -144,8 +167,9 @@ def _render_sidebar() -> str:
 
 
 def _send_query_to_assistant(user_query: str) -> None:
-    if not get_api_key():
-        st.error("GOOGLE_API_KEY / GEMINI_API_KEY belum terpasang di file `.env`.")
+    p_status = get_provider_status()
+    if not any(p_status.values()):
+        st.error("Belum ada API key yang terpasang (GOOGLE_API_KEY / NVIDIA_API_KEY / DEEPSEEK_API_KEY) di `.env` atau Secrets.")
         return
 
     current_file = st.session_state.pending_file
@@ -164,13 +188,16 @@ def _send_query_to_assistant(user_query: str) -> None:
     with st.chat_message("assistant"):
         with st.spinner("Mencari pasal resmi & menghitung dengan Python..."):
             try:
-                reply, refs, tools_used = generate_chat_reply(
+                reply, refs, tools_used, provider_used = generate_chat_reply(
                     chat_history=st.session_state.chat_history,
                     latest_query=user_query,
+                    provider=st.session_state.llm_provider,
                 )
                 st.markdown(reply)
+                meta_parts = [f"Model: `{provider_used}`"]
                 if tools_used:
-                    st.caption(f"Kalkulator Python dipanggil: `{', '.join(tools_used)}`")
+                    meta_parts.append(f"Kalkulator Python: `{', '.join(tools_used)}`")
+                st.caption(" | ".join(meta_parts))
 
                 formatted_refs = [
                     {
@@ -193,6 +220,7 @@ def _send_query_to_assistant(user_query: str) -> None:
                         "text": reply,
                         "refs": formatted_refs,
                         "tools": tools_used,
+                        "provider": provider_used,
                     }
                 )
                 st.rerun()
@@ -226,8 +254,13 @@ def _render_chat_page() -> None:
                 else:
                     st.caption(f"Lampiran: {attached['name']}")
             st.markdown(msg["text"])
+            meta_parts = []
+            if msg.get("provider"):
+                meta_parts.append(f"Model: `{msg['provider']}`")
             if msg.get("tools"):
-                st.caption(f"Kalkulator Python dipanggil: `{', '.join(msg['tools'])}`")
+                meta_parts.append(f"Kalkulator Python: `{', '.join(msg['tools'])}`")
+            if meta_parts:
+                st.caption(" | ".join(meta_parts))
             if msg.get("refs"):
                 with st.expander(f"Sitasi Pasal Resmi ({len(msg['refs'])} rujukan TF-IDF)"):
                     for ref in msg["refs"]:
@@ -255,7 +288,7 @@ def _render_chat_page() -> None:
             if st.button("Ekstrak ke Kalkulator", use_container_width=True, type="primary"):
                 with st.spinner("Membaca angka slip ke format terstruktur..."):
                     try:
-                        slip_json = extract_slip_data(f)
+                        slip_json, _prov = extract_slip_data(f, provider=st.session_state.llm_provider)
                         st.session_state.extracted_slip = slip_json
                         st.session_state.nav_page = "Kalkulator & Monte Carlo"
                         st.rerun()
