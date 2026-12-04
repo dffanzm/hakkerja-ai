@@ -52,9 +52,29 @@ def _read_secret_or_env(*names: str) -> str | None:
     return None
 
 
+def get_gemini_api_keys() -> list[str]:
+    """Ambil semua API key Google Gemini yang tersedia (untuk rotasi/fallback)."""
+    raw_values: list[str] = []
+    for name in ("GEMINI_API_KEYS", "GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY_2", "GEMINI_API_KEY_2"):
+        val = _read_secret_or_env(name)
+        if not val:
+            continue
+        if name == "GEMINI_API_KEYS":
+            raw_values.extend(part.strip() for part in val.split(",") if part.strip())
+        else:
+            raw_values.append(val)
+
+    unique_keys: list[str] = []
+    for key in raw_values:
+        if key and not key.startswith("your_") and key not in unique_keys:
+            unique_keys.append(key)
+    return unique_keys
+
+
 def get_api_key() -> str | None:
-    """Ambil API key Google Gemini."""
-    return _read_secret_or_env("GOOGLE_API_KEY", "GEMINI_API_KEY")
+    """Ambil API key Google Gemini utama."""
+    keys = get_gemini_api_keys()
+    return keys[0] if keys else None
 
 
 def get_nvidia_api_key() -> str | None:
