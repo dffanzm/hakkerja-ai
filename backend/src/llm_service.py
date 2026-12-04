@@ -30,6 +30,7 @@ from src.config import (
     NVIDIA_VISION_MODEL,
     get_api_key,
     get_deepseek_api_key,
+    get_gemini_api_keys,
     get_nvidia_api_key,
 )
 from src.knowledge import (
@@ -288,12 +289,17 @@ def _build_human_message(
     )
 
 
-def _create_llm(provider: str, has_image: bool, temperature: float) -> tuple[Any, str]:
+def _create_llm(
+    provider: str,
+    has_image: bool,
+    temperature: float,
+    api_key_override: Optional[str] = None,
+) -> tuple[Any, str]:
     """Buat instance LangChain ChatModel untuk provider tertentu."""
     if provider == "gemini":
-        api_key = get_api_key()
+        api_key = api_key_override or get_api_key()
         if not api_key:
-            raise ValueError("GOOGLE_API_KEY belum terpasang.")
+            raise ValueError("GOOGLE_API_KEY / GEMINI_API_KEY belum terpasang.")
         llm = ChatGoogleGenerativeAI(
             model=DEFAULT_MODEL,
             google_api_key=api_key,
@@ -372,6 +378,22 @@ def _invoke_with_tools(
     return extract_clean_text(response.content).strip(), []
 
 
+def _iter_provider_attempts(candidates: List[str]) -> List[tuple[str, Optional[str]]]:
+    """Ekspansi kandidat provider agar mendukung banyak API key Gemini sekaligus."""
+    attempts: List[tuple[str, Optional[str]]] = []
+    for prov in candidates:
+        if prov == "gemini":
+            gkeys = get_gemini_api_keys()
+            if not gkeys:
+                attempts.append(("gemini", None))
+            else:
+                for gk in gkeys:
+                    attempts.append(("gemini", gk))
+        else:
+            attempts.append((prov, None))
+    return attempts
+
+
 def generate_chat_reply(
     chat_history: List[Dict[str, Any]],
     latest_query: str,
@@ -409,9 +431,9 @@ def generate_chat_reply(
     candidates = ["gemini", "nvidia", "deepseek"] if provider == "auto" else [provider]
     errors: List[str] = []
 
-    for prov in candidates:
+    for prov, key_override in _iter_provider_attempts(candidates):
         try:
-            llm, label = _create_llm(prov, has_image=has_image, temperature=temperature)
+            llm, label = _create_llm(prov, has_image=has_image, temperature=temperature, api_key_override=key_override)
             messages: List[BaseMessage] = [SystemMessage(content=full_system_prompt)]
             for item in chat_history:
                 role = item.get("role")
@@ -460,9 +482,9 @@ Baca dokumen yang dilampirkan dan kembalikan HANYA JSON valid (tanpa markdown, t
         candidates = [provider]
 
     errors: List[str] = []
-    for prov in candidates:
+    for prov, key_override in _iter_provider_attempts(candidates):
         try:
-            llm, label = _create_llm(prov, has_image=True, temperature=0.0)
+            llm, label = _create_llm(prov, has_image=True, temperature=0.0, api_key_override=key_override)
             msg = _build_human_message(extraction_prompt, attached_file, prov)
             raw = extract_clean_text(llm.invoke([msg]).content).strip()
             cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE | re.DOTALL).strip()
