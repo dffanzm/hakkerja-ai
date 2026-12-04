@@ -2,7 +2,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
 
 async function request(path, options = {}) {
   const headers = {
-    'ngrok-skip-browser-warning': 'true',
+    ...(API_BASE.includes('ngrok') ? { 'ngrok-skip-browser-warning': 'true' } : {}),
     ...(options.headers || {}),
   }
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers })
@@ -39,29 +39,33 @@ export const api = {
     fd.append('provider', provider)
     return request('/api/slip/extract', { method: 'POST', body: fd })
   },
-  monteCarlo: (payload) =>
+  monteCarlo: (payload, signal) =>
     request('/api/calculators/monte-carlo', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal,
     }),
-  bpjsTk: (payload) =>
+  bpjsTk: (payload, signal) =>
     request('/api/calculators/bpjs-tk', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal,
     }),
-  pesangon: (payload) =>
+  pesangon: (payload, signal) =>
     request('/api/calculators/pesangon', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal,
     }),
-  pkwt: (payload) =>
+  pkwt: (payload, signal) =>
     request('/api/calculators/pkwt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal,
     }),
   auditSampleCsv: () => request('/api/audit-csv/sample'),
   auditCsv: (file) => {

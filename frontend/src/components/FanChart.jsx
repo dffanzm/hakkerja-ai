@@ -53,7 +53,7 @@ export default function FanChart({ rows = [], targetDana = 0 }) {
         })}
 
         {/* Rentang P10 - P90 */}
-        <polygon points={areaPoints} fill="#10A37F" fillOpacity="0.14" />
+        <polygon points={areaPoints} fill="#2563EB" fillOpacity="0.14" />
 
         {/* Garis Target */}
         {targetDana > 0 && targetY >= PAD.top && targetY <= PAD.top + innerH && (
@@ -71,7 +71,7 @@ export default function FanChart({ rows = [], targetDana = 0 }) {
               x={W - PAD.right}
               y={targetY - 6}
               textAnchor="end"
-              className="fill-amber-400 text-[10px] font-medium"
+              className="fill-amber-700 text-[10px] font-medium"
             >
               Target {formatRupiah(targetDana)}
             </text>

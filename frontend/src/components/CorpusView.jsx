@@ -1,21 +1,37 @@
 import React, { useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Loader2, Search } from 'lucide-react'
 import { api } from '../api'
 
 export default function CorpusView() {
   const [stats, setStats] = useState(null)
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState([])
+  const [searched, setSearched] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    api.corpusStats().then(setStats).catch(() => {})
+    api.corpusStats().then(setStats).catch((e) => setError(e.message))
   }, [])
 
   const handleSearch = async (e) => {
     e.preventDefault()
-    if (!query.trim()) return
-    const res = await api.corpusSearch(query.trim(), 6)
-    setHits(res.hits || [])
+    const q = query.trim()
+    if (q.length < 2) {
+      setError('Masukkan minimal 2 karakter kata kunci pencarian.')
+      return
+    }
+    setError('')
+    setSearching(true)
+    try {
+      const res = await api.corpusSearch(q, 6)
+      setHits(res.hits || [])
+      setSearched(true)
+    } catch (err) {
+      setError(err.message || 'Gagal mencari pasal.')
+    } finally {
+      setSearching(false)
+    }
   }
 
   return (
@@ -57,11 +73,25 @@ export default function CorpusView() {
         </div>
         <button
           type="submit"
-          className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 cursor-pointer"
+          disabled={searching}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
         >
-          Cari Pasal
+          {searching && <Loader2 className="size-4 animate-spin" />}
+          <span>Cari Pasal</span>
         </button>
       </form>
+
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      {searched && !searching && hits.length === 0 && (
+        <div className="glass-card rounded-xl p-4 text-sm text-zinc-500">
+          Tidak ditemukan pasal yang cocok untuk kata kunci &ldquo;{query}&rdquo;. Coba kata kunci lain seperti <span className="font-medium text-zinc-700">pesangon</span>, <span className="font-medium text-zinc-700">anuitas</span>, atau <span className="font-medium text-zinc-700">jht</span>.
+        </div>
+      )}
 
       {hits.length > 0 && (
         <div className="space-y-3">

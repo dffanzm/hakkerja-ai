@@ -1,16 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Upload } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Download, Loader2, Upload } from 'lucide-react'
 import { api, formatRupiah } from '../api'
 
 export default function CsvAuditView() {
   const [data, setData] = useState(null)
   const [onlyAnomaly, setOnlyAnomaly] = useState(true)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const fileRef = useRef(null)
 
   const loadSample = () => {
     setError('')
-    api.auditSampleCsv().then(setData).catch((e) => setError(e.message))
+    setLoading(true)
+    api
+      .auditSampleCsv()
+      .then(setData)
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false))
   }
 
   useEffect(() => {
@@ -20,12 +26,30 @@ export default function CsvAuditView() {
   const handleUpload = async (file) => {
     if (!file) return
     setError('')
+    setLoading(true)
     try {
       const res = await api.auditCsv(file)
       setData(res)
     } catch (e) {
       setError(e.message)
+    } finally {
+      setLoading(false)
     }
+  }
+
+  const downloadTemplate = () => {
+    const csv = [
+      'id_karyawan,nama,status_kontrak,upah_pokok,tunjangan_tetap,masa_kerja_bulan,potongan_bpjs_di_slip,kompensasi_pkwt_dibayar',
+      'EMP-001,Budi Santoso,PKWTT,6000000,1500000,36,225000,0',
+      'EMP-002,Siti Aminah,PKWT,5000000,1000000,12,180000,5000000',
+    ].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'template_audit_gaji_hakkerja.csv'
+    a.click()
+    URL.revokeObjectURL(url)
   }
 
   const rows = (data?.rows || []).filter((r) => !onlyAnomaly || r.status_audit === 'ANOMALI')
@@ -40,26 +64,40 @@ export default function CsvAuditView() {
             Periksa banyak karyawan sekaligus untuk mendeteksi kesalahan potongan BPJS TK dan kurang bayar PKWT.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <input
             ref={fileRef}
             type="file"
             accept=".csv"
             className="hidden"
-            onChange={(e) => handleUpload(e.target.files?.[0])}
+            onChange={(e) => {
+              const picked = e.target.files?.[0]
+              e.target.value = ''
+              handleUpload(picked)
+            }}
           />
           <button
             type="button"
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+            onClick={downloadTemplate}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-zinc-700 hover:bg-zinc-50 cursor-pointer"
           >
-            <Upload className="size-4 text-blue-600" />
+            <Download className="size-4 text-zinc-500" />
+            Template CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-60 cursor-pointer"
+          >
+            {loading ? <Loader2 className="size-4 animate-spin text-blue-600" /> : <Upload className="size-4 text-blue-600" />}
             Upload CSV
           </button>
           <button
             type="button"
             onClick={loadSample}
-            className="rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-700 cursor-pointer"
+            disabled={loading}
+            className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
           >
             Data Contoh (30)
           </button>

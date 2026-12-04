@@ -9,19 +9,15 @@ Swagger Docs:
 from __future__ import annotations
 
 import io
-from typing import Any, Dict, List, Optional
+import math
+import os
+import re
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from src.analytics import (
-    DPLK_RISK_PROFILES,
-    audit_payroll_dataframe,
-    generate_sample_payroll_csv,
-    run_dplk_monte_carlo,
-)
 from src.calculators import (
     JKK_RISK_TIERS,
     PHK_REASONS,
@@ -29,15 +25,35 @@ from src.calculators import (
     calculate_pesangon,
     calculate_pkwt_compensation,
 )
-from src.config import APP_NAME, APP_SUBTITLE, DEFAULT_BPJS_JP_WAGE_CAP, SAMPLE_PAYROLL_CSV_PATH
-from src.knowledge import load_corpus_stats, retrieve_official_passages
-from src.llm_service import (
-    PROVIDER_LABELS,
-    extract_slip_data,
-    generate_chat_reply,
-    get_provider_status,
+from src.config import (
+    APP_NAME,
+    APP_SUBTITLE,
+    DEEPSEEK_MODEL,
+    DEFAULT_BPJS_JP_WAGE_CAP,
+    DEFAULT_MODEL,
+    SAMPLE_PAYROLL_CSV_PATH,
+    get_api_key,
+    get_deepseek_api_key,
+    get_nvidia_api_key,
 )
+from src.knowledge import load_corpus_stats
 from src.prompts import SUGGESTED_PROMPTS
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+_PROVIDER_LABELS: Dict[str, str] = {
+    "auto": "Auto (Gemini → NVIDIA → DeepSeek)",
+    "gemini": f"Google Gemini ({DEFAULT_MODEL})",
+    "nvidia": "NVIDIA NIM (Nemotron 3.5)",
+    "deepseek": f"DeepSeek ({DEEPSEEK_MODEL})",
+}
+
+_DPLK_PROFILE_LABELS = [
+    "Konservatif (Pasar Uang — ~5,0% ± 1,5%)",
+    "Moderat (Pendapatan Tetap/Campuran — ~7,0% ± 5,5%)",
+    "Agresif (Saham — ~9,5% ± 12,0%)",
+]
 
 app = FastAPI(
     title=f"{APP_NAME} API",
@@ -45,13 +61,43 @@ app = FastAPI(
     version="1.0.0",
 )
 
+_default_origins = [
+    "https://hakkerja-ai.1slabs.my.id",
+    "https://www.hakkerja-ai.1slabs.my.id",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+]
+_env_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_env_origins or _default_origins,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
+
+def _parse_money(value: Any, default: float = 0.0) -> float:
+    """Parse numeric or Indonesian currency strings like 'Rp7.500.000' safely."""
+    if value is None or isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) else default
+    cleaned = re.sub(r"[^\d,.\-]", "", str(value).strip())
+    if not cleaned:
+        return default
+    if cleaned.count(".") > 1 or ("," not in cleaned and re.search(r"\.\d{3}$", cleaned)):
+        cleaned = cleaned.replace(".", "")
+    cleaned = cleaned.replace(",", ".")
+    try:
+        parsed = float(cleaned)
+        return parsed if math.isfinite(parsed) else default
+    except ValueError:
+        return default
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +152,7 @@ class PkwtRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @app.get("/")
-def root_info() -> Dict[str, Any]:
+async def root_info() -> Dict[str, Any]:
     return {
         "app": APP_NAME,
         "status": "running",
@@ -116,13 +162,17 @@ def root_info() -> Dict[str, Any]:
 
 
 @app.get("/api/health")
-def health_check() -> Dict[str, Any]:
+async def health_check() -> Dict[str, Any]:
     stats = load_corpus_stats()
     return {
         "status": "ok",
         "app": APP_NAME,
-        "providers": get_provider_status(),
-        "provider_labels": PROVIDER_LABELS,
+        "providers": {
+            "gemini": bool(get_api_key()),
+            "nvidia": bool(get_nvidia_api_key()),
+            "deepseek": bool(get_deepseek_api_key()),
+        },
+        "provider_labels": _PROVIDER_LABELS,
         "corpus": {
             "total_pdf_documents": stats.get("total_pdf_documents", 0),
             "total_pages": stats.get("total_pages", 0),
@@ -131,7 +181,7 @@ def health_check() -> Dict[str, Any]:
         "suggested_prompts": SUGGESTED_PROMPTS,
         "phk_reasons": list(PHK_REASONS.keys()),
         "jkk_tiers": JKK_RISK_TIERS,
-        "dplk_risk_profiles": list(DPLK_RISK_PROFILES.keys()),
+        "dplk_risk_profiles": _DPLK_PROFILE_LABELS,
     }
 
 
@@ -141,6 +191,8 @@ def health_check() -> Dict[str, Any]:
 
 @app.post("/api/chat")
 def chat_endpoint(payload: ChatRequest) -> Dict[str, Any]:
+    from src.llm_service import generate_chat_reply
+
     history = [{"role": item.role, "text": item.text} for item in payload.history]
     history.append({"role": "user", "text": payload.message})
 
@@ -185,6 +237,8 @@ async def extract_slip_endpoint(
     raw_bytes = await file.read()
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Berkas yang diunggah kosong.")
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Ukuran berkas maksimal 10 MB.")
 
     attached = {
         "name": file.filename or "slip",
@@ -192,16 +246,25 @@ async def extract_slip_endpoint(
         "mime": file.content_type or "application/octet-stream",
     }
     try:
+        from src.llm_service import extract_slip_data
+
         slip_data, provider_used = extract_slip_data(attached, provider=provider)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    upah_pokok = float(slip_data.get("upah_pokok") or 0)
-    tunj_tetap = float(slip_data.get("tunjangan_tetap") or 0)
+    upah_pokok = max(0.0, _parse_money(slip_data.get("upah_pokok"), 0.0))
+    tunj_tetap = max(0.0, _parse_money(slip_data.get("tunjangan_tetap"), 0.0))
     upah_tetap = upah_pokok + tunj_tetap
-    masa_bln = int(slip_data.get("masa_kerja_bulan") or 12)
-    pot_bpjs = float(slip_data.get("potongan_bpjs_tk_di_slip") or 0)
-    komp_dibayar = float(slip_data.get("nominal_kompensasi_dibayar") or 0)
+    masa_bln = max(1, int(round(_parse_money(slip_data.get("masa_kerja_bulan"), 12.0))))
+    pot_bpjs = max(0.0, _parse_money(slip_data.get("potongan_bpjs_tk_di_slip"), 0.0))
+    komp_dibayar = max(0.0, _parse_money(slip_data.get("nominal_kompensasi_dibayar"), 0.0))
+    slip_data["upah_pokok"] = round(upah_pokok)
+    slip_data["tunjangan_tetap"] = round(tunj_tetap)
+    slip_data["tunjangan_tidak_tetap"] = round(max(0.0, _parse_money(slip_data.get("tunjangan_tidak_tetap"), 0.0)))
+    slip_data["masa_kerja_bulan"] = masa_bln
+    slip_data["potongan_bpjs_tk_di_slip"] = round(pot_bpjs)
+    slip_data["iuran_dplk_bulanan"] = round(max(0.0, _parse_money(slip_data.get("iuran_dplk_bulanan"), 0.0)))
+    slip_data["nominal_kompensasi_dibayar"] = round(komp_dibayar)
 
     bpjs_check = calculate_bpjs_tk(upah_tetap=upah_tetap)
     pkwt_check = calculate_pkwt_compensation(
@@ -225,6 +288,8 @@ async def extract_slip_endpoint(
 
 @app.post("/api/calculators/monte-carlo")
 def monte_carlo_endpoint(payload: MonteCarloRequest) -> Dict[str, Any]:
+    from src.analytics import run_dplk_monte_carlo
+
     prof_low = payload.profil_risiko.lower()
     if "konservatif" in prof_low or "pasar uang" in prof_low:
         mean_ret, vol = 0.050, 0.015
@@ -263,7 +328,7 @@ def monte_carlo_endpoint(payload: MonteCarloRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/calculators/bpjs-tk")
-def bpjs_tk_endpoint(payload: BpjsTkRequest) -> Dict[str, Any]:
+async def bpjs_tk_endpoint(payload: BpjsTkRequest) -> Dict[str, Any]:
     res = calculate_bpjs_tk(
         upah_tetap=payload.upah_tetap,
         jkk_rate=payload.jkk_rate,
@@ -286,7 +351,7 @@ def bpjs_tk_endpoint(payload: BpjsTkRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/calculators/pesangon")
-def pesangon_endpoint(payload: PesangonRequest) -> Dict[str, Any]:
+async def pesangon_endpoint(payload: PesangonRequest) -> Dict[str, Any]:
     if payload.alasan_phk not in PHK_REASONS:
         raise HTTPException(
             status_code=400,
@@ -315,7 +380,7 @@ def pesangon_endpoint(payload: PesangonRequest) -> Dict[str, Any]:
 
 
 @app.post("/api/calculators/pkwt")
-def pkwt_endpoint(payload: PkwtRequest) -> Dict[str, Any]:
+async def pkwt_endpoint(payload: PkwtRequest) -> Dict[str, Any]:
     res = calculate_pkwt_compensation(
         upah_pokok=payload.upah_pokok,
         tunjangan_tetap=payload.tunjangan_tetap,
@@ -334,8 +399,14 @@ def pkwt_endpoint(payload: PkwtRequest) -> Dict[str, Any]:
 # Jalur 3: Audit Massal CSV & Korpus Regulasi
 # ---------------------------------------------------------------------------
 
-def _format_audit_response(df: pd.DataFrame) -> Dict[str, Any]:
+def _format_audit_response(df: "pd.DataFrame") -> Dict[str, Any]:
+    import numpy as np
+    import pandas as pd
+    from src.analytics import audit_payroll_dataframe
+
     summary = audit_payroll_dataframe(df)
+    safe_df = summary.audited_df.replace([np.inf, -np.inf], np.nan)
+    safe_df = safe_df.astype(object).where(pd.notnull(safe_df), "")
     return {
         "summary": {
             "total_karyawan": summary.total_karyawan,
@@ -348,12 +419,33 @@ def _format_audit_response(df: pd.DataFrame) -> Dict[str, Any]:
             "total_selisih_bpjs_rp": round(summary.total_selisih_bpjs_rp),
             "total_kurang_bayar_pkwt_rp": round(summary.total_kurang_bayar_pkwt_rp),
         },
-        "rows": summary.audited_df.to_dict(orient="records"),
+        "rows": safe_df.to_dict(orient="records"),
     }
+
+
+def _read_csv_flexible(raw: bytes) -> "pd.DataFrame":
+    """Decode CSV with utf-8-sig/latin-1 fallback and automatic ',' or ';' delimiter."""
+    import pandas as pd
+
+    text = None
+    for enc in ("utf-8-sig", "utf-8", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        raise ValueError("Encoding file CSV tidak dikenali.")
+    first_line = text.splitlines()[0] if text.splitlines() else ""
+    sep = ";" if first_line.count(";") > first_line.count(",") else ","
+    return pd.read_csv(io.StringIO(text), sep=sep)
 
 
 @app.get("/api/audit-csv/sample")
 def audit_sample_csv_endpoint() -> Dict[str, Any]:
+    import pandas as pd
+    from src.analytics import generate_sample_payroll_csv
+
     df = (
         pd.read_csv(SAMPLE_PAYROLL_CSV_PATH)
         if SAMPLE_PAYROLL_CSV_PATH.exists()
@@ -365,15 +457,19 @@ def audit_sample_csv_endpoint() -> Dict[str, Any]:
 @app.post("/api/audit-csv")
 async def audit_csv_endpoint(file: UploadFile = File(...)) -> Dict[str, Any]:
     raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Berkas CSV kosong.")
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Ukuran berkas CSV maksimal 10 MB.")
     try:
-        df = pd.read_csv(io.BytesIO(raw))
+        df = _read_csv_flexible(raw)
         return _format_audit_response(df)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"CSV tidak valid: {exc}") from exc
 
 
 @app.get("/api/corpus/stats")
-def corpus_stats_endpoint() -> Dict[str, Any]:
+async def corpus_stats_endpoint() -> Dict[str, Any]:
     return load_corpus_stats()
 
 
@@ -382,5 +478,7 @@ def corpus_search_endpoint(
     q: str = Query(..., min_length=2),
     top_k: int = Query(default=5, ge=1, le=15),
 ) -> Dict[str, Any]:
+    from src.knowledge import retrieve_official_passages
+
     hits = retrieve_official_passages(q, top_k=top_k)
     return {"query": q, "total_hits": len(hits), "hits": hits}

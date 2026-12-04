@@ -12,10 +12,6 @@ import re
 from functools import lru_cache
 from typing import Any, Dict, List, Tuple
 
-import numpy as np
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
-
 from src.config import CORPUS_CHUNKS_PATH, CORPUS_STATS_PATH, KNOWLEDGE_BASE_PATH
 
 # Ekspansi singkatan/istilah umum ketenagakerjaan agar recall TF-IDF tinggi
@@ -75,10 +71,13 @@ def load_knowledge_base() -> Dict[str, Any]:
 
 
 @lru_cache(maxsize=1)
-def _build_corpus_tfidf_index() -> Tuple[List[Dict[str, Any]], TfidfVectorizer | None, Any]:
+def _build_corpus_tfidf_index() -> Tuple[List[Dict[str, Any]], Any, Any]:
     """Bangun matriks TF-IDF ter-cache untuk seluruh chunk pasal PDF resmi."""
     if not CORPUS_CHUNKS_PATH.exists():
         return [], None, None
+
+    import numpy as np
+    from sklearn.feature_extraction.text import TfidfVectorizer
 
     payload = json.loads(CORPUS_CHUNKS_PATH.read_text(encoding="utf-8"))
     chunks: List[Dict[str, Any]] = payload.get("chunks", [])
@@ -94,6 +93,7 @@ def _build_corpus_tfidf_index() -> Tuple[List[Dict[str, Any]], TfidfVectorizer |
         sublinear_tf=True,
         min_df=1,
         max_df=0.92,
+        dtype=np.float32,
         stop_words=list(INDONESIAN_STOPWORDS),
         token_pattern=r"(?u)\b[a-zA-Z0-9]{2,}\b",
     )
@@ -110,6 +110,9 @@ def retrieve_official_passages(
     chunks, vectorizer, matrix = _build_corpus_tfidf_index()
     if not chunks or vectorizer is None or matrix is None or not query.strip():
         return []
+
+    import numpy as np
+    from sklearn.metrics.pairwise import cosine_similarity
 
     expanded = _expand_query(query)
     q_vec = vectorizer.transform([expanded])

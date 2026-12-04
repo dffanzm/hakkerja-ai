@@ -8,8 +8,31 @@ const PHK_LIST = [
   'Efisiensi karena Perusahaan Merugi',
   'Perusahaan Tutup karena Kerugian / Force Majeure',
   'Pekerja Meninggal Dunia',
+  'Penggabungan / Peleburan / Pengambilalihan (Pekerja Tidak Bersedia)',
   'Mengundurkan Diri Atas Kemauan Sendiri (Resign)',
 ]
+
+const JKK_TIERS = [
+  { label: 'Sangat Rendah (0,24%) — Perkantoran, Jasa, IT', value: 0.0024 },
+  { label: 'Rendah (0,54%) — Perdagangan, Pendidikan', value: 0.0054 },
+  { label: 'Sedang (0,89%) — Manufaktur Ringan, Logistik', value: 0.0089 },
+  { label: 'Tinggi (1,27%) — Konstruksi, Perkebunan', value: 0.0127 },
+  { label: 'Sangat Tinggi (1,74%) — Pertambangan, Migas', value: 0.0174 },
+]
+
+function useDebouncedEffect(effect, deps, delayMs = 180) {
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      effect(controller.signal)
+    }, delayMs)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps)
+}
 
 export default function CalculatorsView({ slipPayload }) {
   const [activeTab, setActiveTab] = useState('dplk')
@@ -30,7 +53,11 @@ export default function CalculatorsView({ slipPayload }) {
     target_dana: 300_000_000,
   })
   const [mcRes, setMcRes] = useState(null)
-  const [bpjsUpah, setBpjsUpah] = useState(defaultTetap)
+  const [bpjsForm, setBpjsForm] = useState({
+    upah_tetap: defaultTetap,
+    jkk_rate: 0.0024,
+    ikut_jp: true,
+  })
   const [bpjsRes, setBpjsRes] = useState(null)
   const [psgForm, setPsgForm] = useState({
     upah_tetap: defaultTetap,
@@ -53,7 +80,7 @@ export default function CalculatorsView({ slipPayload }) {
     const p = Number(s.upah_pokok || 6_000_000)
     const t = Number(s.tunjangan_tetap || 1_500_000)
     const bln = Number(s.masa_kerja_bulan || 12)
-    setBpjsUpah(p + t)
+    setBpjsForm((prev) => ({ ...prev, upah_tetap: p + t }))
     setPsgForm((prev) => ({
       ...prev,
       upah_tetap: p + t,
@@ -67,17 +94,20 @@ export default function CalculatorsView({ slipPayload }) {
     })
   }, [slipPayload])
 
-  useEffect(() => {
-    api.monteCarlo(mcForm).then(setMcRes).catch(() => {})
+  useDebouncedEffect((signal) => {
+    api.monteCarlo(mcForm, signal).then(setMcRes).catch(() => {})
   }, [mcForm])
-  useEffect(() => {
-    api.bpjsTk({ upah_tetap: bpjsUpah }).then(setBpjsRes).catch(() => {})
-  }, [bpjsUpah])
-  useEffect(() => {
-    api.pesangon(psgForm).then(setPsgRes).catch(() => {})
+
+  useDebouncedEffect((signal) => {
+    api.bpjsTk(bpjsForm, signal).then(setBpjsRes).catch(() => {})
+  }, [bpjsForm])
+
+  useDebouncedEffect((signal) => {
+    api.pesangon(psgForm, signal).then(setPsgRes).catch(() => {})
   }, [psgForm])
-  useEffect(() => {
-    api.pkwt(pkwtForm).then(setPkwtRes).catch(() => {})
+
+  useDebouncedEffect((signal) => {
+    api.pkwt(pkwtForm, signal).then(setPkwtRes).catch(() => {})
   }, [pkwtForm])
 
   const tabs = [
@@ -100,7 +130,7 @@ export default function CalculatorsView({ slipPayload }) {
       </div>
 
       {slipPayload && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-teal-900">
+        <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
           <div className="font-semibold">
             Auto-Fill dari Slip: {slip.nama_karyawan || 'Karyawan'} ({slip.status_kontrak || 'N/A'})
           </div>
@@ -195,7 +225,19 @@ export default function CalculatorsView({ slipPayload }) {
                 <MetricCard label="Pesimis (P10)" value={formatRupiah(mcRes.p10_nominal)} sub={`Riil: ${formatRupiah(mcRes.p10_riil)}`} />
                 <MetricCard label="Normal / Median (P50)" value={formatRupiah(mcRes.p50_nominal)} sub={`Riil: ${formatRupiah(mcRes.p50_riil)}`} highlight />
                 <MetricCard label="Optimis (P90)" value={formatRupiah(mcRes.p90_nominal)} sub={`Riil: ${formatRupiah(mcRes.p90_riil)}`} />
-                <MetricCard label="Peluang Capai Target" value={`${mcRes.probabilitas_capai_target_pct}%`} sub={`Pajak P50: ${formatRupiah(mcRes.pph21_p50)}`} />
+                <MetricCard label="Peluang Capai Target" value={`${mcRes.probabilitas_capai_target_pct}%`} sub={`Neto P50: ${formatRupiah(mcRes.p50_neto_lumpsum)}`} />
+              </div>
+
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50/80 px-4 py-3 text-xs text-zinc-600 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong className="text-zinc-900">Status POJK 27/2023 (P50):</strong>{' '}
+                  {mcRes.wajib_anuitas_p50
+                    ? 'Wajib anuitas berkala untuk 80% saldo (> Rp500 jt); maksimal 20% cair sekaligus.'
+                    : 'Dapat dicairkan sekaligus (lumpsum) karena 80% saldo <= Rp500 jt.'}
+                </span>
+                <span className="font-mono-num text-zinc-700">
+                  Estimasi PPh 21 Final: {formatRupiah(mcRes.pph21_p50)}
+                </span>
               </div>
 
               <div className="glass-card rounded-2xl p-5">
@@ -211,19 +253,43 @@ export default function CalculatorsView({ slipPayload }) {
 
       {activeTab === 'bpjs' && (
         <div className="glass-card space-y-4 rounded-2xl p-5">
-          <label className="block max-w-sm text-xs font-medium text-zinc-600">
-            Upah Pokok + Tunjangan Tetap / Bulan (Rp)
-            <input
-              type="number"
-              value={bpjsUpah}
-              onChange={(e) => setBpjsUpah(Number(e.target.value))}
-              className={inputClass}
-            />
-          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <label className="block text-xs font-medium text-zinc-600">
+              Upah Pokok + Tunjangan Tetap / Bulan (Rp)
+              <input
+                type="number"
+                min={0}
+                value={bpjsForm.upah_tetap}
+                onChange={(e) => setBpjsForm({ ...bpjsForm, upah_tetap: Math.max(0, Number(e.target.value)) })}
+                className={inputClass}
+              />
+            </label>
+            <label className="block text-xs font-medium text-zinc-600">
+              Tingkat Risiko JKK Perusahaan
+              <select
+                value={bpjsForm.jkk_rate}
+                onChange={(e) => setBpjsForm({ ...bpjsForm, jkk_rate: Number(e.target.value) })}
+                className={inputClass}
+              >
+                {JKK_TIERS.map((tier) => (
+                  <option key={tier.value} value={tier.value}>{tier.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 cursor-pointer h-[38px]">
+              <input
+                type="checkbox"
+                checked={bpjsForm.ikut_jp}
+                onChange={(e) => setBpjsForm({ ...bpjsForm, ikut_jp: e.target.checked })}
+                className="accent-blue-600"
+              />
+              <span>Ikut Program Jaminan Pensiun (JP 1%)</span>
+            </label>
+          </div>
           {bpjsRes && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <MetricCard label="Potongan Pekerja / Bulan" value={formatRupiah(bpjsRes.total_potongan_pekerja_bulanan)} sub={`JHT ${formatRupiah(bpjsRes.jht_pekerja)} + JP ${formatRupiah(bpjsRes.jp_pekerja)}`} highlight />
-              <MetricCard label="Ditanggung Perusahaan / Bulan" value={formatRupiah(bpjsRes.total_tanggungan_perusahaan_bulanan)} sub="JHT 3,7% + JP 2% + JKK + JKM" />
+              <MetricCard label="Ditanggung Perusahaan / Bulan" value={formatRupiah(bpjsRes.total_tanggungan_perusahaan_bulanan)} sub={`JHT ${formatRupiah(bpjsRes.jht_perusahaan)} + JP ${formatRupiah(bpjsRes.jp_perusahaan)} + JKK + JKM`} />
               <MetricCard label="Akumulasi Pokok JHT / Tahun" value={formatRupiah(bpjsRes.akumulasi_jht_tahunan_pokok)} sub={`Cap Upah JP: ${formatRupiah(bpjsRes.upah_dasar_jp)}`} />
             </div>
           )}
@@ -232,13 +298,14 @@ export default function CalculatorsView({ slipPayload }) {
 
       {activeTab === 'pesangon' && (
         <div className="glass-card space-y-4 rounded-2xl p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <label className="block text-xs font-medium text-zinc-600">
               Upah Tetap / Bulan (Rp)
               <input
                 type="number"
+                min={0}
                 value={psgForm.upah_tetap}
-                onChange={(e) => setPsgForm({ ...psgForm, upah_tetap: Number(e.target.value) })}
+                onChange={(e) => setPsgForm({ ...psgForm, upah_tetap: Math.max(0, Number(e.target.value)) })}
                 className={inputClass}
               />
             </label>
@@ -246,9 +313,21 @@ export default function CalculatorsView({ slipPayload }) {
               Masa Kerja (Tahun)
               <input
                 type="number"
+                min={0}
+                max={50}
                 step="0.5"
                 value={psgForm.masa_kerja_tahun}
-                onChange={(e) => setPsgForm({ ...psgForm, masa_kerja_tahun: Number(e.target.value) })}
+                onChange={(e) => setPsgForm({ ...psgForm, masa_kerja_tahun: Math.max(0, Number(e.target.value)) })}
+                className={inputClass}
+              />
+            </label>
+            <label className="block text-xs font-medium text-zinc-600">
+              Uang Penggantian Hak / UPH (Rp)
+              <input
+                type="number"
+                min={0}
+                value={psgForm.nominal_uph}
+                onChange={(e) => setPsgForm({ ...psgForm, nominal_uph: Math.max(0, Number(e.target.value)) })}
                 className={inputClass}
               />
             </label>

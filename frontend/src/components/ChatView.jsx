@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { ArrowUp, FileText, Loader2, Paperclip } from 'lucide-react'
@@ -50,6 +50,11 @@ export default function ChatView({ provider, suggestions = [], onSlipExtracted }
   const [extracting, setExtracting] = useState(false)
   const [error, setError] = useState('')
   const fileRef = useRef(null)
+  const endRef = useRef(null)
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, loading])
 
   const sendMessage = async (textOverride) => {
     const query = (textOverride ?? input).trim()
@@ -95,7 +100,7 @@ export default function ChatView({ provider, suggestions = [], onSlipExtracted }
   }
 
   return (
-    <div className="mx-auto flex h-[calc(100dvh-4rem)] max-w-3xl flex-col">
+    <div className="mx-auto flex h-[calc(100dvh-8.5rem)] md:h-[calc(100dvh-4rem)] min-h-[420px] max-w-3xl flex-col">
       {error && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
           {error}
@@ -163,14 +168,20 @@ export default function ChatView({ provider, suggestions = [], onSlipExtracted }
                       <ul className="mt-2 list-disc space-y-1 pl-5">
                         {m.citations.map((c, cIdx) => (
                           <li key={cIdx}>
-                            <a
-                              href={c.detail_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-blue-700 hover:underline"
-                            >
-                              {c.regulation_title} — {c.pasal} (Hal. {c.page})
-                            </a>
+                            {c.detail_url ? (
+                              <a
+                                href={c.detail_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-blue-700 hover:underline"
+                              >
+                                {c.regulation_title} — {c.pasal} (Hal. {c.page})
+                              </a>
+                            ) : (
+                              <span>
+                                {c.regulation_title} — {c.pasal} (Hal. {c.page})
+                              </span>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -186,6 +197,7 @@ export default function ChatView({ provider, suggestions = [], onSlipExtracted }
                 <span>Menghitung &amp; mencari pasal resmi...</span>
               </div>
             )}
+            <div ref={endRef} />
           </div>
         )}
       </div>
@@ -202,7 +214,11 @@ export default function ChatView({ provider, suggestions = [], onSlipExtracted }
           type="file"
           accept=".png,.jpg,.jpeg,.webp,.pdf,.txt"
           className="hidden"
-          onChange={(e) => handleExtractSlip(e.target.files?.[0])}
+          onChange={(e) => {
+            const picked = e.target.files?.[0]
+            e.target.value = ''
+            handleExtractSlip(picked)
+          }}
         />
         <div className="glass-card flex items-center gap-2 rounded-2xl px-3 py-2 focus-within:border-blue-600">
           <button

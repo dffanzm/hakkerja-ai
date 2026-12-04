@@ -10,9 +10,6 @@ from typing import Any, Dict, List, Optional
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
-from pypdf import PdfReader
 
 from src.analytics import run_dplk_monte_carlo
 from src.calculators import (
@@ -26,6 +23,7 @@ from src.config import (
     DEEPSEEK_MODEL,
     DEFAULT_MODEL,
     DEFAULT_TEMPERATURE,
+    LLM_TIMEOUT_SECONDS,
     NVIDIA_CHAT_MODEL,
     NVIDIA_VISION_MODEL,
     get_api_key,
@@ -230,11 +228,32 @@ def extract_clean_text(content: Any) -> str:
 def _extract_pdf_text_fallback(raw_bytes: bytes) -> str:
     """Ekstrak teks PDF lokal via pypdf untuk model yang tidak menerima PDF biner."""
     try:
+        from pypdf import PdfReader
+
         reader = PdfReader(io.BytesIO(raw_bytes))
         pages_text = [p.extract_text() or "" for p in reader.pages]
         return "\n\n".join(t.strip() for t in pages_text if t.strip())
     except Exception:
         return ""
+
+
+def _resolve_mime(file_name: str, raw_mime: str) -> str:
+    """Resolve MIME type using filename extension fallback when browser omits it."""
+    mime = (raw_mime or "").lower().strip()
+    if mime and mime != "application/octet-stream":
+        return mime
+    low = (file_name or "").lower()
+    if low.endswith(".png"):
+        return "image/png"
+    if low.endswith((".jpg", ".jpeg")):
+        return "image/jpeg"
+    if low.endswith(".webp"):
+        return "image/webp"
+    if low.endswith(".pdf"):
+        return "application/pdf"
+    if low.endswith((".txt", ".csv")):
+        return "text/plain"
+    return mime
 
 
 def _build_human_message(
@@ -246,9 +265,9 @@ def _build_human_message(
     if not attached_file:
         return HumanMessage(content=text)
 
-    mime = (attached_file.get("mime") or "").lower()
-    raw_bytes: bytes = attached_file["bytes"]
     file_name: str = attached_file.get("name", "dokumen")
+    mime = _resolve_mime(file_name, attached_file.get("mime") or "")
+    raw_bytes: bytes = attached_file["bytes"]
 
     if provider == "gemini" and (mime.startswith("image/") or mime == "application/pdf"):
         b64_data = base64.b64encode(raw_bytes).decode("utf-8")
@@ -297,17 +316,25 @@ def _create_llm(
 ) -> tuple[Any, str]:
     """Buat instance LangChain ChatModel untuk provider tertentu."""
     if provider == "gemini":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
         api_key = api_key_override or get_api_key()
         if not api_key:
             raise ValueError("GOOGLE_API_KEY / GEMINI_API_KEY belum terpasang.")
-        llm = ChatGoogleGenerativeAI(
-            model=DEFAULT_MODEL,
-            google_api_key=api_key,
-            temperature=temperature,
-        )
+        kwargs: Dict[str, Any] = {
+            "model": DEFAULT_MODEL,
+            "google_api_key": api_key,
+            "timeout": LLM_TIMEOUT_SECONDS,
+            "max_retries": 1,
+        }
+        if not DEFAULT_MODEL.startswith("gemini-3.5"):
+            kwargs["temperature"] = temperature
+        llm = ChatGoogleGenerativeAI(**kwargs)
         return llm, f"Google Gemini ({DEFAULT_MODEL})"
 
     if provider == "nvidia":
+        from langchain_openai import ChatOpenAI
+
         api_key = get_nvidia_api_key()
         if not api_key:
             raise ValueError("NVIDIA_API_KEY belum terpasang.")
@@ -318,10 +345,14 @@ def _create_llm(
             base_url="https://integrate.api.nvidia.com/v1",
             temperature=temperature,
             max_tokens=2048,
+            timeout=LLM_TIMEOUT_SECONDS,
+            max_retries=1,
         )
         return llm, f"NVIDIA NIM ({model_id})"
 
     if provider == "deepseek":
+        from langchain_openai import ChatOpenAI
+
         api_key = get_deepseek_api_key()
         if not api_key:
             raise ValueError("DEEPSEEK_API_KEY belum terpasang.")
@@ -331,6 +362,8 @@ def _create_llm(
             base_url="https://api.deepseek.com",
             temperature=temperature,
             max_tokens=2048,
+            timeout=LLM_TIMEOUT_SECONDS,
+            max_retries=1,
         )
         return llm, f"DeepSeek ({DEEPSEEK_MODEL})"
 
@@ -422,20 +455,21 @@ def generate_chat_reply(
         else f"{SYSTEM_PROMPT}{tool_instruction}"
     )
 
+    recent_history = chat_history[-16:]
     has_image = any(
-        (item.get("file") or {}).get("mime", "").lower().startswith("image/")
-        for item in chat_history
+        _resolve_mime((item.get("file") or {}).get("name", ""), (item.get("file") or {}).get("mime", "")).startswith("image/")
+        for item in recent_history
         if item.get("role") == "user"
     )
 
-    candidates = ["gemini", "nvidia", "deepseek"] if provider == "auto" else [provider]
+    candidates = ["gemini", "deepseek", "nvidia"] if provider == "auto" else [provider]
     errors: List[str] = []
 
     for prov, key_override in _iter_provider_attempts(candidates):
         try:
             llm, label = _create_llm(prov, has_image=has_image, temperature=temperature, api_key_override=key_override)
             messages: List[BaseMessage] = [SystemMessage(content=full_system_prompt)]
-            for item in chat_history:
+            for item in recent_history:
                 role = item.get("role")
                 if role == "user":
                     messages.append(_build_human_message(item.get("text", ""), item.get("file"), prov))
@@ -472,7 +506,8 @@ Baca dokumen yang dilampirkan dan kembalikan HANYA JSON valid (tanpa markdown, t
   "ringkasan_dokumen": string (1-2 kalimat singkat isi dokumen)
 }"""
 
-    is_image = (attached_file.get("mime") or "").lower().startswith("image/")
+    resolved_mime = _resolve_mime(attached_file.get("name", ""), attached_file.get("mime") or "")
+    is_image = resolved_mime.startswith("image/")
     if provider == "auto":
         candidates = ["gemini", "nvidia"]
     elif provider == "deepseek" and is_image:

@@ -1,6 +1,7 @@
 # Backend REST API dependencies (Full Data Science stack: scikit-learn + numpy + pandas)
 fastapi>=0.115.0
 uvicorn>=0.30.0
+a2wsgi>=1.10.0
 python-multipart>=0.0.10
 
 # AI & Multi-Provider LLM

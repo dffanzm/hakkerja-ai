@@ -1,17 +1,20 @@
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { ArrowUpRight, ChevronDown } from 'lucide-react'
 import HeroIllustration from './HeroIllustration'
 import Reveal from './Reveal'
 import SplitTextReveal from './SplitTextReveal'
-import Topography from './Topography'
+
+const Topography = lazy(() => import('./Topography'))
 
 export default function LandingView({ onStart, corpusStats }) {
   const [openFaq, setOpenFaq] = useState(0)
   const [scrolled, setScrolled] = useState(false)
+  const [reduceMotion, setReduceMotion] = useState(false)
   const docCount = corpusStats?.total_pdf_documents || 10
   const chunkCount = corpusStats?.total_chunks || 814
 
   useEffect(() => {
+    setReduceMotion(Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches))
     const onScroll = () => setScrolled(window.scrollY > 24)
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
@@ -69,26 +72,30 @@ export default function LandingView({ onStart, corpusStats }) {
 
   return (
     <div className="relative min-h-dvh overflow-x-clip bg-white text-zinc-950">
-      {/* React Bits 3D Topography (dioptimasi ringan: dpr=1, detail=0.22, tanpa DoF berat) */}
-      <div className="fixed inset-0 z-0 pointer-events-none">
-        <Topography
-          color="#2563EB"
-          lightMode={true}
-          opacity={0.5}
-          lineCount={14}
-          lineWidth={1.15}
-          detail={0.22}
-          speed={0.18}
-          glow={0.15}
-          depthOfField={0}
-          intro={false}
-          dpr={1}
-          mouseInteraction={false}
-          hoverEffect="none"
-          clickEffect="none"
-          parallax={0}
-        />
-      </div>
+      {/* React Bits 3D Topography (lazy-loaded & dioptimasi ringan: dpr=1, detail=0.22) */}
+      {!reduceMotion && (
+        <div className="fixed inset-0 z-0 pointer-events-none">
+          <Suspense fallback={null}>
+            <Topography
+              color="#2563EB"
+              lightMode={true}
+              opacity={0.5}
+              lineCount={14}
+              lineWidth={1.15}
+              detail={0.22}
+              speed={0.18}
+              glow={0.15}
+              depthOfField={0}
+              intro={false}
+              dpr={1}
+              mouseInteraction={false}
+              hoverEffect="none"
+              clickEffect="none"
+              parallax={0}
+            />
+          </Suspense>
+        </div>
+      )}
 
       {/* Floating Scroll-Aware Glass Header (lebih besar & jelas) */}
       <header className="fixed top-0 z-30 w-full transition-all duration-300 px-4 sm:px-6 pt-4">
@@ -159,7 +166,7 @@ export default function LandingView({ onStart, corpusStats }) {
               className="animate-fade-up max-w-lg text-sm sm:text-base leading-relaxed text-zinc-600"
               style={{ animationDelay: '140ms' }}
             >
-              Menggabungkan TF-IDF Information Retrieval atas 814 pasal regulasi resmi, ekstraksi
+              Menggabungkan TF-IDF Information Retrieval atas {chunkCount} pasal regulasi resmi, ekstraksi
               OCR slip gaji, simulasi Monte Carlo untuk proyeksi DPLK, serta deteksi anomali data
               payroll karyawan.
             </p>
