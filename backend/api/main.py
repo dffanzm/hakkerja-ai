@@ -190,7 +190,7 @@ async def health_check() -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 @app.post("/api/chat")
-def chat_endpoint(payload: ChatRequest) -> Dict[str, Any]:
+async def chat_endpoint(payload: ChatRequest) -> Dict[str, Any]:
     from src.llm_service import generate_chat_reply
 
     history = [{"role": item.role, "text": item.text} for item in payload.history]
@@ -287,7 +287,7 @@ async def extract_slip_endpoint(
 
 
 @app.post("/api/calculators/monte-carlo")
-def monte_carlo_endpoint(payload: MonteCarloRequest) -> Dict[str, Any]:
+async def monte_carlo_endpoint(payload: MonteCarloRequest) -> Dict[str, Any]:
     from src.analytics import run_dplk_monte_carlo
 
     prof_low = payload.profil_risiko.lower()
@@ -442,7 +442,7 @@ def _read_csv_flexible(raw: bytes) -> "pd.DataFrame":
 
 
 @app.get("/api/audit-csv/sample")
-def audit_sample_csv_endpoint() -> Dict[str, Any]:
+async def audit_sample_csv_endpoint() -> Dict[str, Any]:
     import pandas as pd
     from src.analytics import generate_sample_payroll_csv
 
@@ -474,7 +474,7 @@ async def corpus_stats_endpoint() -> Dict[str, Any]:
 
 
 @app.get("/api/corpus/search")
-def corpus_search_endpoint(
+async def corpus_search_endpoint(
     q: str = Query(..., min_length=2),
     top_k: int = Query(default=5, ge=1, le=15),
 ) -> Dict[str, Any]:

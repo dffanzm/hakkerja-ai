@@ -372,6 +372,62 @@ def _invoke_with_tools(
     return extract_clean_text(response.content).strip(), []
 
 
+_DOMAIN_KEYWORDS = {
+    "gaji", "upah", "tunjangan", "kontrak", "kerja", "karyawan", "pegawai", "pekerja",
+    "perusahaan", "kantor", "hrd", "pkwt", "pkwtt", "phk", "resign", "mundur", "pensiun",
+    "dplk", "dppk", "bpjs", "jht", "jp", "jkk", "jkm", "jkp", "pesangon", "upmk", "uph",
+    "lembur", "cuti", "slip", "pajak", "pph", "thr", "umr", "umk", "ump", "anuitas",
+    "lumpsum", "regulasi", "pasal", "uu", "pp", "pojk", "ojk", "hukum", "hak", "iuran",
+    "potongan", "kompensasi", "denda", "masa", "saldo", "cair", "klaim", "manfaat",
+    "ketenagakerjaan", "kepegawaian", "cipta", "mutasi", "pisah", "keluar", "uang",
+    "pecat", "dirumahkan", "pemberhentian", "kontribusi", "npwp", "ptkp", "simulasi",
+}
+_GREETING_PHRASES = (
+    "halo", "hai", "hello", "hi", "selamat pagi", "selamat siang", "selamat sore",
+    "selamat malam", "assalamualaikum", "siapa kamu", "kamu siapa", "bisa apa",
+    "hakkerja", "terima kasih", "makasih", "thanks",
+)
+_EXPLICIT_OOT_PHRASES = (
+    "pajak kendaraan", "pajak motor", "pajak mobil", "pajak bumi", "stnk", "sim c", "sim a",
+)
+_ADMIN_OOT_REPLY = (
+    "Mohon maaf, pertanyaan tersebut berada di luar cakupan layanan **HakKerja AI** "
+    "(konsultasi hak kepegawaian, DPLK, BPJS Ketenagakerjaan, PKWT, pesangon PHK, dan audit slip gaji Indonesia).\n\n"
+    "Untuk pertanyaan atau kebutuhan lain di luar topik ketenagakerjaan, silakan hubungi Admin melalui WhatsApp di "
+    "**+62 815-7369-1601** (https://wa.me/6281573691601)."
+)
+
+
+def _is_out_of_domain_query(
+    query: str,
+    chat_history: List[Dict[str, Any]],
+    official_passages: List[Dict[str, Any]],
+) -> bool:
+    """Deteksi pertanyaan di luar domain sebelum memanggil LLM agar hemat token API."""
+    if any(item.get("file") for item in chat_history):
+        return False
+    user_turns = [item for item in chat_history if item.get("role") == "user"]
+    if len(user_turns) > 1:
+        return False
+
+    q_low = (query or "").lower().strip()
+    if not q_low:
+        return False
+    if any(phrase in q_low for phrase in _EXPLICIT_OOT_PHRASES):
+        return True
+
+    tokens = set(re.findall(r"[a-z0-9]+", q_low))
+    if not tokens:
+        return False
+    if tokens & _DOMAIN_KEYWORDS:
+        return False
+    if len(tokens) <= 4 and any(g in q_low for g in _GREETING_PHRASES):
+        return False
+
+    max_score = max((float(p.get("similarity_score", 0.0)) for p in official_passages), default=0.0)
+    return max_score < 0.22
+
+
 def generate_chat_reply(
     chat_history: List[Dict[str, Any]],
     latest_query: str,
@@ -384,6 +440,9 @@ def generate_chat_reply(
         Tuple (clean_reply_text, official_passages, tools_used, provider_used_label)
     """
     official_passages = retrieve_official_passages(latest_query, top_k=4)
+    if _is_out_of_domain_query(latest_query, chat_history, official_passages):
+        return _ADMIN_OOT_REPLY, [], [], "Guardrail Lokal (0 Token)"
+
     summary_cards = retrieve_summary_cards(latest_query, top_k=2)
     kb_context = format_context_for_prompt(official_passages, summary_cards)
 
