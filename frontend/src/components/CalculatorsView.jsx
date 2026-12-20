@@ -69,10 +69,11 @@ export default function CalculatorsView({ slipPayload }) {
   const [pkwtForm, setPkwtForm] = useState({
     upah_pokok: defaultPokok,
     tunjangan_tetap: defaultTunj,
-    masa_kerja_bulan: defaultBulan,
+    masa_kerja_bulan: Math.min(120, Math.max(1, defaultBulan)),
     nominal_transfer: Number(slip.nominal_kompensasi_dibayar || 0),
   })
   const [pkwtRes, setPkwtRes] = useState(null)
+  const [calcError, setCalcError] = useState('')
 
   useEffect(() => {
     if (!slipPayload) return
@@ -95,20 +96,48 @@ export default function CalculatorsView({ slipPayload }) {
   }, [slipPayload])
 
   useDebouncedEffect((signal) => {
-    api.monteCarlo(mcForm, signal).then(setMcRes).catch(() => {})
-  }, [mcForm])
+    if (activeTab !== 'dplk') return
+    setCalcError('')
+    api
+      .monteCarlo(mcForm, signal)
+      .then(setMcRes)
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setCalcError(err?.message || 'Gagal menghitung simulasi DPLK.')
+      })
+  }, [activeTab, mcForm])
 
   useDebouncedEffect((signal) => {
-    api.bpjsTk(bpjsForm, signal).then(setBpjsRes).catch(() => {})
-  }, [bpjsForm])
+    if (activeTab !== 'bpjs') return
+    setCalcError('')
+    api
+      .bpjsTk(bpjsForm, signal)
+      .then(setBpjsRes)
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setCalcError(err?.message || 'Gagal menghitung iuran BPJS TK.')
+      })
+  }, [activeTab, bpjsForm])
 
   useDebouncedEffect((signal) => {
-    api.pesangon(psgForm, signal).then(setPsgRes).catch(() => {})
-  }, [psgForm])
+    if (activeTab !== 'pesangon') return
+    setCalcError('')
+    api
+      .pesangon(psgForm, signal)
+      .then(setPsgRes)
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setCalcError(err?.message || 'Gagal menghitung pesangon PHK.')
+      })
+  }, [activeTab, psgForm])
 
   useDebouncedEffect((signal) => {
-    api.pkwt(pkwtForm, signal).then(setPkwtRes).catch(() => {})
-  }, [pkwtForm])
+    if (activeTab !== 'pkwt') return
+    setCalcError('')
+    api
+      .pkwt(pkwtForm, signal)
+      .then(setPkwtRes)
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setCalcError(err?.message || 'Gagal menghitung kompensasi PKWT.')
+      })
+  }, [activeTab, pkwtForm])
 
   const tabs = [
     { id: 'dplk', label: 'Monte Carlo DPLK' },
@@ -155,6 +184,12 @@ export default function CalculatorsView({ slipPayload }) {
         ))}
       </div>
 
+      {calcError && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+          {calcError}
+        </div>
+      )}
+
       {activeTab === 'dplk' && (
         <div className="space-y-5">
           <div className="glass-card grid grid-cols-1 sm:grid-cols-3 gap-4 rounded-2xl p-5">
@@ -162,8 +197,9 @@ export default function CalculatorsView({ slipPayload }) {
               Saldo Awal DPLK (Rp)
               <input
                 type="number"
+                min={0}
                 value={mcForm.saldo_awal}
-                onChange={(e) => setMcForm({ ...mcForm, saldo_awal: Number(e.target.value) })}
+                onChange={(e) => setMcForm({ ...mcForm, saldo_awal: Math.max(0, Number(e.target.value) || 0) })}
                 className={inputClass}
               />
             </label>
@@ -171,8 +207,9 @@ export default function CalculatorsView({ slipPayload }) {
               Iuran Pekerja / Bulan (Rp)
               <input
                 type="number"
+                min={0}
                 value={mcForm.iuran_pekerja_bulanan}
-                onChange={(e) => setMcForm({ ...mcForm, iuran_pekerja_bulanan: Number(e.target.value) })}
+                onChange={(e) => setMcForm({ ...mcForm, iuran_pekerja_bulanan: Math.max(0, Number(e.target.value) || 0) })}
                 className={inputClass}
               />
             </label>
@@ -180,8 +217,9 @@ export default function CalculatorsView({ slipPayload }) {
               Iuran Perusahaan / Bulan (Rp)
               <input
                 type="number"
+                min={0}
                 value={mcForm.iuran_perusahaan_bulanan}
-                onChange={(e) => setMcForm({ ...mcForm, iuran_perusahaan_bulanan: Number(e.target.value) })}
+                onChange={(e) => setMcForm({ ...mcForm, iuran_perusahaan_bulanan: Math.max(0, Number(e.target.value) || 0) })}
                 className={inputClass}
               />
             </label>
@@ -192,7 +230,7 @@ export default function CalculatorsView({ slipPayload }) {
                 min="1"
                 max="40"
                 value={mcForm.lama_tahun}
-                onChange={(e) => setMcForm({ ...mcForm, lama_tahun: Number(e.target.value) })}
+                onChange={(e) => setMcForm({ ...mcForm, lama_tahun: Math.min(45, Math.max(1, Number(e.target.value) || 1)) })}
                 className="mt-3 w-full accent-blue-600"
               />
             </label>
@@ -212,8 +250,9 @@ export default function CalculatorsView({ slipPayload }) {
               Target Dana Pensiun (Rp)
               <input
                 type="number"
+                min={0}
                 value={mcForm.target_dana}
-                onChange={(e) => setMcForm({ ...mcForm, target_dana: Number(e.target.value) })}
+                onChange={(e) => setMcForm({ ...mcForm, target_dana: Math.max(0, Number(e.target.value) || 0) })}
                 className={inputClass}
               />
             </label>
@@ -290,7 +329,11 @@ export default function CalculatorsView({ slipPayload }) {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <MetricCard label="Potongan Pekerja / Bulan" value={formatRupiah(bpjsRes.total_potongan_pekerja_bulanan)} sub={`JHT ${formatRupiah(bpjsRes.jht_pekerja)} + JP ${formatRupiah(bpjsRes.jp_pekerja)}`} highlight />
               <MetricCard label="Ditanggung Perusahaan / Bulan" value={formatRupiah(bpjsRes.total_tanggungan_perusahaan_bulanan)} sub={`JHT ${formatRupiah(bpjsRes.jht_perusahaan)} + JP ${formatRupiah(bpjsRes.jp_perusahaan)} + JKK + JKM`} />
-              <MetricCard label="Akumulasi Pokok JHT / Tahun" value={formatRupiah(bpjsRes.akumulasi_jht_tahunan_pokok)} sub={`Cap Upah JP: ${formatRupiah(bpjsRes.upah_dasar_jp)}`} />
+              <MetricCard
+                label="Akumulasi Pokok JHT / Tahun"
+                value={formatRupiah(bpjsRes.akumulasi_jht_tahunan_pokok)}
+                sub={bpjsForm.ikut_jp ? `Cap Upah JP: ${formatRupiah(bpjsRes.upah_dasar_jp)}` : 'Program JP tidak aktif'}
+              />
             </div>
           )}
         </div>
@@ -317,7 +360,7 @@ export default function CalculatorsView({ slipPayload }) {
                 max={50}
                 step="0.5"
                 value={psgForm.masa_kerja_tahun}
-                onChange={(e) => setPsgForm({ ...psgForm, masa_kerja_tahun: Math.max(0, Number(e.target.value)) })}
+                onChange={(e) => setPsgForm({ ...psgForm, masa_kerja_tahun: Math.min(50, Math.max(0, Number(e.target.value) || 0)) })}
                 className={inputClass}
               />
             </label>
@@ -365,8 +408,9 @@ export default function CalculatorsView({ slipPayload }) {
               Upah Pokok (Rp)
               <input
                 type="number"
+                min={0}
                 value={pkwtForm.upah_pokok}
-                onChange={(e) => setPkwtForm({ ...pkwtForm, upah_pokok: Number(e.target.value) })}
+                onChange={(e) => setPkwtForm({ ...pkwtForm, upah_pokok: Math.max(0, Number(e.target.value) || 0) })}
                 className={inputClass}
               />
             </label>
@@ -374,8 +418,9 @@ export default function CalculatorsView({ slipPayload }) {
               Tunjangan Tetap (Rp)
               <input
                 type="number"
+                min={0}
                 value={pkwtForm.tunjangan_tetap}
-                onChange={(e) => setPkwtForm({ ...pkwtForm, tunjangan_tetap: Number(e.target.value) })}
+                onChange={(e) => setPkwtForm({ ...pkwtForm, tunjangan_tetap: Math.max(0, Number(e.target.value) || 0) })}
                 className={inputClass}
               />
             </label>
@@ -383,8 +428,10 @@ export default function CalculatorsView({ slipPayload }) {
               Masa Kerja (Bulan)
               <input
                 type="number"
+                min={1}
+                max={120}
                 value={pkwtForm.masa_kerja_bulan}
-                onChange={(e) => setPkwtForm({ ...pkwtForm, masa_kerja_bulan: Number(e.target.value) })}
+                onChange={(e) => setPkwtForm({ ...pkwtForm, masa_kerja_bulan: Math.min(120, Math.max(1, Math.round(Number(e.target.value) || 1))) })}
                 className={inputClass}
               />
             </label>
@@ -392,8 +439,9 @@ export default function CalculatorsView({ slipPayload }) {
               Ditransfer Perusahaan (Rp)
               <input
                 type="number"
+                min={0}
                 value={pkwtForm.nominal_transfer}
-                onChange={(e) => setPkwtForm({ ...pkwtForm, nominal_transfer: Number(e.target.value) })}
+                onChange={(e) => setPkwtForm({ ...pkwtForm, nominal_transfer: Math.max(0, Number(e.target.value) || 0) })}
                 className={inputClass}
               />
             </label>
@@ -405,7 +453,13 @@ export default function CalculatorsView({ slipPayload }) {
               <MetricCard
                 label="Selisih Transfer"
                 value={pkwtForm.nominal_transfer > 0 ? formatRupiah(pkwtRes.selisih_transfer) : '—'}
-                sub={pkwtRes.selisih_transfer < 0 ? 'Kurang bayar!' : 'Sesuai / lebih'}
+                sub={
+                  pkwtForm.nominal_transfer <= 0
+                    ? 'Isi nominal transfer untuk cek selisih'
+                    : pkwtRes.selisih_transfer < 0
+                    ? 'Kurang bayar!'
+                    : 'Sesuai / lebih'
+                }
               />
             </div>
           )}
