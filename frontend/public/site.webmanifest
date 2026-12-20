@@ -1,0 +1,16 @@
+{
+  "name": "HakKerja AI",
+  "short_name": "HakKerja",
+  "description": "Asisten hak kepegawaian & analitik payroll berbasis regulasi resmi Indonesia.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563EB",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

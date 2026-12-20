@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://hakkerja-ai.1slabs.my.id/sitemap.xml
